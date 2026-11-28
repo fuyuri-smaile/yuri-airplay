@@ -1,0 +1,26 @@
+build/
+*.o
+*.obj
+*.dll
+*.so
+*.dylib
+*.pdb
+*.ilk
+*.exp
+*.lib
+.vs/
+.vscode/
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+*.user
+*.suo
+deps/
+build_log.txt
+standalone/dist/
+__pycache__/
+*.pyc
+# website (see also website/.gitignore)
+node_modules/
+.next/
