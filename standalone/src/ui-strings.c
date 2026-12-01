@@ -195,6 +195,8 @@ static void make_linux_strings(void)
 		L"Start it: sudo systemctl enable --now avahi-daemon\n"
 		L"Yuri AirPlay reconnects by itself once it is back.";
 	english_linux.m_lang_auto = L"Automatic (system language)";
+	english_linux.ready_note =
+		L"Your device and this computer must be on the same Wi-Fi / network.";
 	english_linux.home_subtitle =
 		L"Mirror the screen of your iPhone, iPad or Mac onto this computer.";
 
