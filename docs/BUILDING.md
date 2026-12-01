@@ -1,6 +1,43 @@
 # Building Yuri AirPlay
 
-Everything builds on Windows 10/11 x64.
+The program builds on Windows 10/11 x64 (MSVC) and on Linux (GCC). The
+installer and the website build on Windows; the website also on Linux/macOS.
+
+## Linux (`standalone/`)
+
+Tested target: Ubuntu 24.04+ / Debian 13+ (X11 or Wayland via XWayland).
+
+```bash
+sudo apt install build-essential cmake ninja-build pkg-config git   libsdl2-dev libsdl2-ttf-dev libsdl2-image-dev libfontconfig-dev   libavcodec-dev libavutil-dev libswscale-dev libswresample-dev   libssl-dev libplist-dev libavahi-compat-libdnssd-dev   avahi-daemon zenity fonts-noto-core
+sudo systemctl enable --now avahi-daemon
+
+cd standalone
+bash fetch-deps.sh                 # Linux: only fetches + patches UxPlay
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+./build/yuri-airplay               # or: sudo cmake --install build
+```
+
+`cmake --install` puts `yuri-airplay` in `bin/`, the logo in
+`share/yuri-airplay/`, an icon and a `.desktop` entry, so it shows up in the
+application menu.
+
+Linux differences: Bonjour is the Avahi daemon; the right-click menu is drawn
+inside the window; renaming uses `zenity` (or `kdialog`); settings and the log
+are in `~/.config/yuri-airplay/`; Discord status works with the Discord app,
+including the Flatpak and Snap versions. If a firewall (ufw) is active, open
+TCP 7000, 7100 and UDP 6000, 6001, 7011 (plus 7002, 7102, 6002, 6003, 7013 for
+a second device).
+
+| Linux file | Purpose |
+| --- | --- |
+| `linux.cmake` | Linux build (pkg-config libraries) |
+| `src/text-ttf.c` | text via SDL_ttf + fontconfig (Windows: `text-gdi.c`) |
+| `src/ui-linux.c` | message boxes, xdg-open, lock file, zenity (Windows: `ui-win32.c`) |
+| `src/popup.c` | in-window right-click menu |
+| `src/platform.c` | POSIX versions of the Win32 basics in `platform.h` |
+
+## Windows
 
 ## Program and installer (`standalone/`)
 

@@ -46,6 +46,9 @@
 > ถ้า Windows ขึ้น “Windows protected your PC” ให้กด **More info → Run anyway**
 > (ไฟล์ยังไม่มีลายเซ็นดิจิทัล ซอร์สโค้ดทั้งหมดอยู่ใน repo นี้)
 
+**Linux** (Ubuntu / Debian): ยังไม่มีไฟล์สำเร็จรูป ต้อง build เอง ดูขั้นตอนใน
+[docs/BUILDING.md](docs/BUILDING.md#linux-standalone) ต้องมี `avahi-daemon` ทำงานอยู่
+
 ## วิธีใช้แบบย่อ
 
 1. เปิด **Yuri AirPlay** → เลือกอุปกรณ์ → กด **เริ่มรับภาพ**
