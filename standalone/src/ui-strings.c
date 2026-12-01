@@ -185,36 +185,30 @@ static void make_linux_strings(void)
 	english_linux.font = L"sans";
 	english_linux.err_bonjour_title = L"Avahi (Bonjour) is not available";
 	english_linux.err_bonjour_body =
-		L"Avahi lets iPhone, iPad and Mac find this computer.
-"
-		L"Install it: sudo apt install avahi-daemon libavahi-compat-libdnssd1
-"
+		L"Avahi lets iPhone, iPad and Mac find this computer.\n"
+		L"Install it: sudo apt install avahi-daemon libavahi-compat-libdnssd1\n"
 		L"then start it: sudo systemctl enable --now avahi-daemon";
 	english_linux.err_bonjour_stopped_title =
 		L"The Avahi daemon is not running";
 	english_linux.err_bonjour_stopped_body =
-		L"Apple devices can't find this computer until it runs.
-"
-		L"Start it: sudo systemctl enable --now avahi-daemon
-"
+		L"Apple devices can't find this computer until it runs.\n"
+		L"Start it: sudo systemctl enable --now avahi-daemon\n"
 		L"Yuri AirPlay reconnects by itself once it is back.";
 	english_linux.m_lang_auto = L"Automatic (system language)";
+	english_linux.home_subtitle =
+		L"Mirror the screen of your iPhone, iPad or Mac onto this computer.";
 
 	thai_linux = thai;
 	thai_linux.font = L"sans";
 	thai_linux.err_bonjour_title = L"ไม่พบ Avahi (Bonjour)";
 	thai_linux.err_bonjour_body =
-		L"Avahi ช่วยให้ iPhone, iPad และ Mac มองเห็นคอมพิวเตอร์เครื่องนี้
-"
-		L"ติดตั้ง: sudo apt install avahi-daemon libavahi-compat-libdnssd1
-"
+		L"Avahi ช่วยให้ iPhone, iPad และ Mac มองเห็นคอมพิวเตอร์เครื่องนี้\n"
+		L"ติดตั้ง: sudo apt install avahi-daemon libavahi-compat-libdnssd1\n"
 		L"แล้วเปิดใช้: sudo systemctl enable --now avahi-daemon";
 	thai_linux.err_bonjour_stopped_title = L"Avahi daemon หยุดทำงานอยู่";
 	thai_linux.err_bonjour_stopped_body =
-		L"iPhone, iPad และ Mac จะมองไม่เห็นเครื่องนี้จนกว่าจะเปิดใช้
-"
-		L"เปิดใช้: sudo systemctl enable --now avahi-daemon
-"
+		L"iPhone, iPad และ Mac จะมองไม่เห็นเครื่องนี้จนกว่าจะเปิดใช้\n"
+		L"เปิดใช้: sudo systemctl enable --now avahi-daemon\n"
 		L"เมื่อกลับมาทำงาน Yuri AirPlay จะเชื่อมต่อใหม่เอง";
 	thai_linux.m_lang_auto = L"อัตโนมัติ (ตามภาษาของระบบ)";
 }
