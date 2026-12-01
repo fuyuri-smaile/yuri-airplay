@@ -1867,10 +1867,16 @@ int main(int argc, char **argv)
 	SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
 	SDL_SetHint(SDL_HINT_RENDER_DRIVER, "direct3d11");
 #else
-	/* X11 (XWayland) keeps window placement working on GNOME Wayland */
-	SDL_SetHint(SDL_HINT_VIDEODRIVER, "x11,wayland");
+	/* Native Wayland first: on GNOME Wayland, XWayland windows started
+	 * this way may get no mouse/keyboard input. X11 is the fallback. */
+	SDL_SetHint(SDL_HINT_VIDEODRIVER, "wayland,x11");
 	SDL_SetHint(SDL_HINT_APP_NAME, "Yuri AirPlay");
+	/* app id / WM class = yuri-airplay.desktop, for the taskbar icon */
+	SDL_SetHint("SDL_VIDEO_WAYLAND_WMCLASS", "yuri-airplay");
+	SDL_SetHint("SDL_VIDEO_X11_WMCLASS", "yuri-airplay");
 	SDL_SetHint(SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR, "0");
+	/* Avahi's Bonjour layer warns on every use; it is what we want */
+	setenv("AVAHI_COMPAT_NOWARN", "1", 0);
 #endif
 	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");
 	SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");

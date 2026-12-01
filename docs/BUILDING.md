@@ -5,7 +5,7 @@ installer and the website build on Windows; the website also on Linux/macOS.
 
 ## Linux (`standalone/`)
 
-Tested target: Ubuntu 24.04+ / Debian 13+ (X11 or Wayland via XWayland).
+Tested target: Ubuntu 24.04+ / Debian 13+ (Wayland or X11).
 
 ```bash
 sudo apt install build-essential cmake ninja-build pkg-config git   libsdl2-dev libsdl2-ttf-dev libsdl2-image-dev libfontconfig-dev   libavcodec-dev libavutil-dev libswscale-dev libswresample-dev   libssl-dev libplist-dev libavahi-compat-libdnssd-dev   avahi-daemon zenity fonts-noto-core
