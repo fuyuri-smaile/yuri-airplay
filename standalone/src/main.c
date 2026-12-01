@@ -12,10 +12,12 @@
  */
 
 #include <SDL.h>
-#include <SDL_syswm.h>
 
-#include <windows.h>
-#include <shellapi.h>
+#ifdef _WIN32
+#include <SDL_syswm.h>
+#endif
+
+#include "platform.h"
 
 #include <libavutil/frame.h>
 #include <libavutil/pixfmt.h>
@@ -33,7 +35,13 @@
 #include "resource.h"
 #include "server.h"
 #include "settings.h"
+#include "ui-native.h"
 #include "ui-strings.h"
+
+#ifndef _WIN32
+#include "popup.h"
+#include "text.h"
+#endif
 
 #ifdef AIRPLAY_SELFTEST
 #define APP_NAME L"Yuri AirPlay [SELF-TEST]"
@@ -115,7 +123,11 @@ struct receiver {
 	/* window (NULL while this receiver is not in use) */
 	SDL_Window *window;
 	SDL_Renderer *renderer;
+#ifdef _WIN32
 	HWND hwnd;
+#else
+	struct popup popup; /* right-click menu, drawn in the window */
+#endif
 	Uint32 window_id;
 	bool fullscreen;
 	bool redraw;
@@ -697,6 +709,9 @@ static void render(struct receiver *rx)
 		if (rx->overlay_tex)
 			SDL_RenderCopy(rx->renderer, rx->overlay_tex, NULL, NULL);
 	}
+#ifndef _WIN32
+	popup_render(&rx->popup, rx->renderer);
+#endif
 	SDL_RenderPresent(rx->renderer);
 }
 
@@ -955,10 +970,16 @@ static bool open_window(struct receiver *rx)
 		blog(LOG_INFO, "[window %d] renderer: %s", rx->index + 1,
 		     info.name);
 
+#ifdef _WIN32
 	SDL_SysWMinfo wm;
 	SDL_VERSION(&wm.version);
 	if (SDL_GetWindowWMInfo(rx->window, &wm))
 		rx->hwnd = wm.info.win.window;
+#else
+	SDL_Surface *icon = text_icon_surface();
+	if (icon)
+		SDL_SetWindowIcon(rx->window, icon);
+#endif
 
 	SDL_SetWindowAlwaysOnTop(rx->window,
 				 app->settings.topmost ? SDL_TRUE : SDL_FALSE);
@@ -995,7 +1016,11 @@ static void close_receiver(struct receiver *rx)
 	SDL_DestroyWindow(rx->window);
 	rx->renderer = NULL;
 	rx->window = NULL;
+#ifdef _WIN32
 	rx->hwnd = NULL;
+#else
+	popup_destroy(&rx->popup);
+#endif
 	rx->window_id = 0;
 }
 
@@ -1053,12 +1078,13 @@ static void trim(wchar_t *s)
 	s[len] = 0;
 }
 
-static const int name_ids[MAX_RECEIVERS] = {IDC_NAME, IDC_NAME2};
-
 struct rename_state {
 	struct app *app;
 	bool changed[MAX_RECEIVERS];
 };
+
+#ifdef _WIN32
+static const int name_ids[MAX_RECEIVERS] = {IDC_NAME, IDC_NAME2};
 
 static INT_PTR CALLBACK rename_proc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
 {
@@ -1131,16 +1157,70 @@ static INT_PTR CALLBACK rename_proc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
 }
 
 /* Shows the rename dialog; true (and settings saved) on OK. */
-static bool rename_dialog(struct app *app, HWND owner, struct rename_state *st)
+static bool rename_dialog(struct app *app, struct receiver *owner,
+			  struct rename_state *st)
 {
 	memset(st, 0, sizeof(*st));
 	st->app = app;
 	if (DialogBoxParamW(GetModuleHandleW(NULL), MAKEINTRESOURCEW(IDD_RENAME),
-			    owner, rename_proc, (LPARAM)st) != IDOK)
+			    owner->hwnd, rename_proc, (LPARAM)st) != IDOK)
 		return false;
 	settings_save(&app->settings);
 	return true;
 }
+#else
+/* Linux: one input box per receiver (zenity / kdialog), then the same
+ * checks as the Windows dialog. */
+static bool rename_dialog(struct app *app, struct receiver *owner,
+			  struct rename_state *st)
+{
+	const struct ui_strings *s = app->str;
+	memset(st, 0, sizeof(*st));
+	st->app = app;
+
+	wchar_t names[MAX_RECEIVERS][SETTINGS_NAME_MAX];
+	for (int i = 0; i < MAX_RECEIVERS; i++)
+		wcscpy(names[i], app->settings.name[i]);
+
+	for (int i = 0; i < app->settings.receivers; i++) {
+		const wchar_t *prompt = i == 0 ? s->rename_prompt : s->rename_prompt2;
+		for (;;) {
+			int r = native_input(s->rename_title, prompt, names[i],
+					     SETTINGS_NAME_MAX);
+			if (r < 0) {
+				native_message(owner->window, s->rename_title,
+					       L"Install zenity (or kdialog) to rename:\n"
+					       L"sudo apt install zenity\n\n"
+					       L"Or edit name= in ~/.config/yuri-airplay/settings.ini",
+					       true);
+				return false;
+			}
+			if (r == 0)
+				return false;
+			trim(names[i]);
+			if (!names[i][0])
+				continue;
+			if (utf8_len(names[i]) > MAX_NAME_UTF8) {
+				native_message(owner->window, s->rename_title,
+					       s->name_too_long, false);
+				continue;
+			}
+			break;
+		}
+	}
+	if (app->settings.receivers > 1 && _wcsicmp(names[0], names[1]) == 0) {
+		native_message(owner->window, s->rename_title,
+			       s->names_must_differ, false);
+		return false;
+	}
+	for (int i = 0; i < MAX_RECEIVERS; i++) {
+		st->changed[i] = wcscmp(names[i], app->settings.name[i]) != 0;
+		wcscpy(app->settings.name[i], names[i]);
+	}
+	settings_save(&app->settings);
+	return true;
+}
+#endif
 
 /* ---------- home page ---------- */
 
@@ -1253,7 +1333,7 @@ static void home_click(struct app *app, int id)
 			struct rename_state st;
 			app->pressed = HOME_NONE;
 			set_hover(app, HOME_NONE);
-			rename_dialog(app, rx->hwnd, &st);
+			rename_dialog(app, rx, &st);
 			break;
 		}
 		case HOME_START:
@@ -1436,7 +1516,7 @@ static void run_command(struct receiver *rx, int cmd)
 		break;
 	case CMD_RENAME: {
 		struct rename_state st;
-		if (!rename_dialog(app, rx->hwnd, &st))
+		if (!rename_dialog(app, rx, &st))
 			break;
 		/* only renamed receivers re-register with Bonjour */
 		for (int i = 0; i < MAX_RECEIVERS; i++)
@@ -1451,12 +1531,10 @@ static void run_command(struct receiver *rx, int cmd)
 		restart_all(app);
 		break;
 	case CMD_OPEN_LOG:
-		ShellExecuteW(rx->hwnd, L"open", log_path(), NULL, NULL,
-			      SW_SHOWNORMAL);
+		native_open(log_path());
 		break;
 	case CMD_GET_BONJOUR:
-		ShellExecuteW(rx->hwnd, L"open", BONJOUR_URL, NULL, NULL,
-			      SW_SHOWNORMAL);
+		native_open(BONJOUR_URL);
 		break;
 	case CMD_EXIT:
 		app->quit = true;
@@ -1464,91 +1542,159 @@ static void run_command(struct receiver *rx, int cmd)
 	}
 }
 
-static void show_menu(struct receiver *rx, bool at_cursor)
+/* Mouse position in renderer output pixels (they differ from window
+ * coordinates on high-DPI displays). */
+static void window_to_output(struct receiver *rx, int x, int y, int *ox,
+			     int *oy)
+{
+	int ww = 0, wh = 0, ow = 0, oh = 0;
+	SDL_GetWindowSize(rx->window, &ww, &wh);
+	SDL_GetRendererOutputSize(rx->renderer, &ow, &oh);
+	*ox = ww > 0 ? x * ow / ww : x;
+	*oy = wh > 0 ? y * oh / wh : y;
+}
+
+static void build_menu(struct receiver *rx, struct menu *m)
 {
 	struct app *app = rx->app;
 	const struct ui_strings *s = app->str;
-	HMENU menu = CreatePopupMenu();
-	HMENU res_menu = CreatePopupMenu();
-	HMENU fps_menu = CreatePopupMenu();
-	HMENU dev_menu = CreatePopupMenu();
-	HMENU lang_menu = CreatePopupMenu();
-	if (!menu || !res_menu || !fps_menu || !dev_menu || !lang_menu)
-		return;
+	menu_init(m);
 
-	AppendMenuW(menu, MF_STRING | (rx->fullscreen ? MF_CHECKED : 0),
-		    CMD_FULLSCREEN, s->m_fullscreen);
-	AppendMenuW(menu, MF_STRING | (app->settings.topmost ? MF_CHECKED : 0),
-		    CMD_TOPMOST, s->m_topmost);
-	AppendMenuW(menu, MF_STRING | (is_muted(rx) ? MF_CHECKED : 0),
-		    CMD_MUTE, s->m_mute);
-	AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+	menu_add(m, -1, CMD_FULLSCREEN, s->m_fullscreen, rx->fullscreen);
+	menu_add(m, -1, CMD_TOPMOST, s->m_topmost, app->settings.topmost);
+	menu_add(m, -1, CMD_MUTE, s->m_mute, is_muted(rx));
+	menu_add_separator(m, -1);
 
-	AppendMenuW(menu, MF_STRING, CMD_RENAME, s->m_rename);
-	AppendMenuW(dev_menu,
-		    MF_STRING | (app->settings.receivers == 1 ? MF_CHECKED : 0),
-		    CMD_DEVICES_BASE + 1, s->m_devices_1);
-	AppendMenuW(dev_menu,
-		    MF_STRING | (app->settings.receivers == 2 ? MF_CHECKED : 0),
-		    CMD_DEVICES_BASE + 2, s->m_devices_2);
-	AppendMenuW(menu, MF_POPUP, (UINT_PTR)dev_menu, s->m_devices);
+	menu_add(m, -1, CMD_RENAME, s->m_rename, false);
+	int dev = menu_add_submenu(m, s->m_devices);
+	menu_add(m, dev, CMD_DEVICES_BASE + 1, s->m_devices_1,
+		 app->settings.receivers == 1);
+	menu_add(m, dev, CMD_DEVICES_BASE + 2, s->m_devices_2,
+		 app->settings.receivers == 2);
+
+	int res = menu_add_submenu(m, s->m_resolution);
 	for (int i = 0; i < (int)SDL_arraysize(resolutions); i++) {
 		bool on = resolutions[i].width == app->settings.width &&
 			  resolutions[i].height == app->settings.height;
-		AppendMenuW(res_menu, MF_STRING | (on ? MF_CHECKED : 0),
-			    CMD_RES_BASE + i,
-			    resolutions[i].label ? resolutions[i].label
-						 : s->m_res_native);
+		menu_add(m, res, CMD_RES_BASE + i,
+			 resolutions[i].label ? resolutions[i].label
+					      : s->m_res_native,
+			 on);
 	}
-	AppendMenuW(menu, MF_POPUP, (UINT_PTR)res_menu, s->m_resolution);
+	int fps = menu_add_submenu(m, s->m_fps);
 	for (int i = 0; i < (int)SDL_arraysize(fps_options); i++) {
 		wchar_t label[32];
 		_snwprintf(label, 31, L"%d FPS", fps_options[i]);
 		label[31] = 0;
-		bool on = fps_options[i] == app->settings.fps;
-		AppendMenuW(fps_menu, MF_STRING | (on ? MF_CHECKED : 0),
-			    CMD_FPS_BASE + i, label);
+		menu_add(m, fps, CMD_FPS_BASE + i, label,
+			 fps_options[i] == app->settings.fps);
 	}
-	AppendMenuW(menu, MF_POPUP, (UINT_PTR)fps_menu, s->m_fps);
-	for (int i = 0; i < (int)SDL_arraysize(language_labels); i++) {
-		bool on = i == app->settings.language;
-		AppendMenuW(lang_menu, MF_STRING | (on ? MF_CHECKED : 0),
-			    CMD_LANG_BASE + i,
-			    language_labels[i] ? language_labels[i]
-					       : s->m_lang_auto);
-	}
-	AppendMenuW(menu, MF_POPUP, (UINT_PTR)lang_menu, s->m_language);
-	AppendMenuW(menu, MF_STRING, CMD_RESTART, s->m_restart);
-	AppendMenuW(menu, MF_STRING, CMD_HOME, s->m_home);
-	AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
+	int lang = menu_add_submenu(m, s->m_language);
+	for (int i = 0; i < (int)SDL_arraysize(language_labels); i++)
+		menu_add(m, lang, CMD_LANG_BASE + i,
+			 language_labels[i] ? language_labels[i]
+					    : s->m_lang_auto,
+			 i == app->settings.language);
+	menu_add(m, -1, CMD_RESTART, s->m_restart, false);
+	menu_add(m, -1, CMD_HOME, s->m_home, false);
+	menu_add_separator(m, -1);
 
+#ifdef _WIN32
 	if (rx->status == SERVER_ERR_BONJOUR)
-		AppendMenuW(menu, MF_STRING, CMD_GET_BONJOUR, s->m_get_bonjour);
-	AppendMenuW(menu, MF_STRING, CMD_OPEN_LOG, s->m_open_log);
-	AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
-	AppendMenuW(menu, MF_STRING, CMD_EXIT, s->m_exit);
+		menu_add(m, -1, CMD_GET_BONJOUR, s->m_get_bonjour, false);
+#endif
+	menu_add(m, -1, CMD_OPEN_LOG, s->m_open_log, false);
+	menu_add_separator(m, -1);
+	menu_add(m, -1, CMD_EXIT, s->m_exit, false);
+}
 
-	POINT pt;
-	if (at_cursor) {
-		GetCursorPos(&pt);
-	} else {
-		RECT r;
-		GetWindowRect(rx->hwnd, &r);
-		pt.x = (r.left + r.right) / 2;
-		pt.y = (r.top + r.bottom) / 2;
-	}
-
-	show_cursor(app);
-	SetForegroundWindow(rx->hwnd);
-	int cmd = (int)TrackPopupMenu(menu,
-				      TPM_RETURNCMD | TPM_RIGHTBUTTON |
-					      TPM_NONOTIFY,
-				      pt.x, pt.y, 0, rx->hwnd, NULL);
-	DestroyMenu(menu); /* also destroys the submenus */
-
+static void show_menu(struct receiver *rx, bool at_cursor)
+{
+	struct menu m;
+	build_menu(rx, &m);
+	show_cursor(rx->app);
+#ifdef _WIN32
+	int cmd = native_menu_show(&m, rx->window, at_cursor);
 	if (cmd)
 		run_command(rx, cmd);
+#else
+	int ow = 0, oh = 0, x = 0, y = 0;
+	SDL_GetRendererOutputSize(rx->renderer, &ow, &oh);
+	if (at_cursor) {
+		SDL_GetMouseState(&x, &y);
+		window_to_output(rx, x, y, &x, &y);
+	} else {
+		x = ow / 3;
+		y = oh / 5;
+	}
+	int ww = 0, wh = 0;
+	SDL_GetWindowSize(rx->window, &ww, &wh);
+	float scale = ww > 0 ? (float)ow / ww : 1.0f;
+	float dpi = 96;
+	int display = SDL_GetWindowDisplayIndex(rx->window);
+	if (display >= 0 && SDL_GetDisplayDPI(display, &dpi, NULL, NULL) == 0 &&
+	    dpi > 110)
+		scale *= dpi / 96;
+	popup_show(&rx->popup, &m, x, y, ow, oh, scale);
+	rx->redraw = true;
+#endif
 }
+
+#ifndef _WIN32
+/* Routes input to an open in-window menu. True if it used the event. */
+static bool popup_event(struct app *app, const SDL_Event *ev)
+{
+	for (int i = 0; i < MAX_RECEIVERS; i++) {
+		struct receiver *rx = &app->rx[i];
+		if (!rx->window || !rx->popup.open)
+			continue;
+		int cmd = 0;
+		switch (ev->type) {
+		case SDL_MOUSEMOTION:
+		case SDL_MOUSEBUTTONDOWN:
+		case SDL_MOUSEBUTTONUP: {
+			Uint32 wid = ev->type == SDL_MOUSEMOTION ? ev->motion.windowID
+								 : ev->button.windowID;
+			if (wid != rx->window_id) {
+				if (ev->type == SDL_MOUSEBUTTONDOWN) {
+					popup_close(&rx->popup);
+					rx->redraw = true;
+				}
+				continue;
+			}
+			int x = ev->type == SDL_MOUSEMOTION ? ev->motion.x : ev->button.x;
+			int y = ev->type == SDL_MOUSEMOTION ? ev->motion.y : ev->button.y;
+			window_to_output(rx, x, y, &x, &y);
+			if (ev->type == SDL_MOUSEBUTTONUP &&
+			    ev->button.button != SDL_BUTTON_LEFT &&
+			    ev->button.button != SDL_BUTTON_RIGHT)
+				return true;
+			cmd = popup_mouse(&rx->popup, ev->type, x, y);
+			break;
+		}
+		case SDL_KEYDOWN:
+			if (ev->key.windowID != rx->window_id)
+				continue;
+			cmd = popup_key(&rx->popup, ev->key.keysym.sym);
+			break;
+		case SDL_WINDOWEVENT:
+			if (ev->window.windowID == rx->window_id &&
+			    (ev->window.event == SDL_WINDOWEVENT_SIZE_CHANGED ||
+			     ev->window.event == SDL_WINDOWEVENT_FOCUS_LOST))
+				popup_close(&rx->popup);
+			rx->redraw = true;
+			return false; /* the window still handles it */
+		default:
+			return false;
+		}
+		rx->redraw = true;
+		if (cmd)
+			run_command(rx, cmd);
+		return true;
+	}
+	return false;
+}
+#endif
 
 static void update_cursor(struct app *app)
 {
@@ -1586,6 +1732,10 @@ static void handle_event(struct app *app, const SDL_Event *ev)
 {
 	struct receiver *rx;
 
+#ifndef _WIN32
+	if (popup_event(app, ev))
+		return;
+#endif
 	if (home_event(app, ev))
 		return;
 
@@ -1679,10 +1829,14 @@ static void fatal(const struct ui_strings *s, const char *what)
 	_snwprintf(msg, 511, L"%ls%ls", s->startup_failed, detail);
 	msg[511] = 0;
 	blog(LOG_ERROR, "fatal: %s", what);
-	MessageBoxW(NULL, msg, APP_NAME, MB_ICONERROR | MB_OK);
+	native_message(NULL, APP_NAME, msg, true);
 }
 
+#ifdef _WIN32
 int wmain(int argc, wchar_t **argv)
+#else
+int main(int argc, char **argv)
+#endif
 {
 	(void)argc;
 	(void)argv;
@@ -1692,20 +1846,16 @@ int wmain(int argc, wchar_t **argv)
 
 	/* Two copies would fight over the same ports and Bonjour names.
 	 * (The self-test opens no ports, so it may run next to the app.) */
-#ifdef AIRPLAY_SELFTEST
-	HANDLE instance = NULL;
-#else
-	HANDLE instance = CreateMutexW(NULL, TRUE,
-				       L"Local\\YuriAirPlay.SingleInstance");
-#endif
-	if (instance && GetLastError() == ERROR_ALREADY_EXISTS) {
-		MessageBoxW(NULL, app.str->already_running, APP_NAME,
-			    MB_ICONINFORMATION | MB_OK);
+#ifndef AIRPLAY_SELFTEST
+	if (!native_single_instance()) {
+		native_message(NULL, APP_NAME, app.str->already_running, false);
 		return 0;
 	}
+#endif
 
 	wchar_t log_file[MAX_PATH];
-	_snwprintf(log_file, MAX_PATH - 1, L"%ls\\receiver.log", settings_dir());
+	_snwprintf(log_file, MAX_PATH - 1, L"%ls" PATH_SEP L"receiver.log",
+		   settings_dir());
 	log_file[MAX_PATH - 1] = 0;
 	log_open(log_file);
 	blog(LOG_INFO, "Yuri AirPlay %s starting", APP_VERSION);
@@ -1713,8 +1863,15 @@ int wmain(int argc, wchar_t **argv)
 	settings_load(&app.settings);
 	app.str = ui_strings_get(app.settings.language);
 
+#ifdef _WIN32
 	SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS, "permonitorv2");
 	SDL_SetHint(SDL_HINT_RENDER_DRIVER, "direct3d11");
+#else
+	/* X11 (XWayland) keeps window placement working on GNOME Wayland */
+	SDL_SetHint(SDL_HINT_VIDEODRIVER, "x11,wayland");
+	SDL_SetHint(SDL_HINT_APP_NAME, "Yuri AirPlay");
+	SDL_SetHint(SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR, "0");
+#endif
 	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");
 	SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
 	SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
@@ -1816,7 +1973,6 @@ int wmain(int argc, wchar_t **argv)
 	SDL_Quit();
 
 	log_close();
-	if (instance)
-		CloseHandle(instance);
+	native_single_instance_release();
 	return 0;
 }

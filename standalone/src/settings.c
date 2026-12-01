@@ -4,7 +4,13 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <windows.h>
+#include "platform.h"
+
+#ifndef _WIN32
+#include <errno.h>
+#include <sys/stat.h>
+#include <time.h>
+#endif
 
 #define SECTION L"receiver"
 
@@ -22,6 +28,7 @@ static const wchar_t *const position_key[MAX_RECEIVERS] = {L"position",
 static wchar_t dir_path[MAX_PATH];
 static wchar_t ini_path[MAX_PATH];
 
+#ifdef _WIN32
 const wchar_t *settings_dir(void)
 {
 	if (dir_path[0])
@@ -48,11 +55,34 @@ const wchar_t *settings_dir(void)
 	CreateDirectoryW(dir_path, NULL);
 	return dir_path;
 }
+#else
+/* $XDG_CONFIG_HOME/yuri-airplay, normally ~/.config/yuri-airplay */
+const wchar_t *settings_dir(void)
+{
+	if (dir_path[0])
+		return dir_path;
+	char path[MAX_PATH];
+	const char *xdg = getenv("XDG_CONFIG_HOME");
+	const char *home = getenv("HOME");
+	if (xdg && *xdg == '/')
+		snprintf(path, sizeof(path), "%s", xdg);
+	else if (home && *home)
+		snprintf(path, sizeof(path), "%s/.config", home);
+	else
+		snprintf(path, sizeof(path), "/tmp");
+	mkdir(path, 0700);
+	strncat(path, "/yuri-airplay", sizeof(path) - strlen(path) - 1);
+	if (mkdir(path, 0700) != 0 && errno != EEXIST)
+		fprintf(stderr, "cannot create %s\n", path);
+	MultiByteToWideChar(CP_UTF8, 0, path, -1, dir_path, MAX_PATH);
+	return dir_path;
+}
+#endif
 
 static const wchar_t *settings_file(void)
 {
 	if (!ini_path[0])
-		_snwprintf(ini_path, MAX_PATH - 1, L"%s\\settings.ini",
+		_snwprintf(ini_path, MAX_PATH - 1, L"%ls" PATH_SEP L"settings.ini",
 			   settings_dir());
 	return ini_path;
 }
@@ -69,9 +99,15 @@ static bool valid_mac(const char *mac)
 static void generate_mac(char *mac, size_t len)
 {
 	unsigned char b[6];
+#ifdef _WIN32
 	LARGE_INTEGER seed;
 	QueryPerformanceCounter(&seed);
 	srand((unsigned)(seed.LowPart ^ GetCurrentProcessId()));
+#else
+	struct timespec ts;
+	clock_gettime(CLOCK_REALTIME, &ts);
+	srand((unsigned)(ts.tv_nsec ^ ts.tv_sec ^ GetCurrentProcessId()));
+#endif
 	for (int i = 0; i < 6; i++)
 		b[i] = (unsigned char)(rand() & 0xff);
 	b[0] = (unsigned char)((b[0] & 0xfc) | 0x02); /* locally administered */
@@ -159,6 +195,7 @@ void settings_save(const struct settings *s)
 	/* The *PrivateProfile* APIs only write Unicode when the file already
 	 * starts with a UTF-16 BOM; create it that way so non-ASCII names
 	 * (e.g. Thai) survive. */
+#ifdef _WIN32
 	if (GetFileAttributesW(file) == INVALID_FILE_ATTRIBUTES) {
 		HANDLE h = CreateFileW(file, GENERIC_WRITE, 0, NULL, CREATE_NEW,
 				       FILE_ATTRIBUTE_NORMAL, NULL);
@@ -169,6 +206,7 @@ void settings_save(const struct settings *s)
 			CloseHandle(h);
 		}
 	}
+#endif
 
 	for (int i = 0; i < MAX_RECEIVERS; i++) {
 		WritePrivateProfileStringW(SECTION, name_key[i], s->name[i], file);

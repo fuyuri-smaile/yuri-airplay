@@ -1,13 +1,45 @@
 cmake_minimum_required(VERSION 3.16)
-project(airplay-receiver VERSION 1.0.0 LANGUAGES C RC)
+project(airplay-receiver VERSION 1.0.0 LANGUAGES C)
 
-# Standalone Windows AirPlay receiver: the plugin's AirPlay pipeline
-# (UxPlay + FFmpeg) with its own window and audio output (SDL2) instead of
-# an OBS source. Run fetch-deps.sh first to populate ../deps.
+# Standalone AirPlay receiver for Windows and Linux: the plugin's AirPlay
+# pipeline (UxPlay + FFmpeg) with its own window and audio output (SDL2)
+# instead of an OBS source. Run fetch-deps.sh first to populate ../deps.
+
+# Discord Rich Presence: the Application ID from
+# https://discord.com/developers/applications (empty = feature off).
+# The id is public (it is in every copy of the program); never put a client
+# secret or bot token here.
+set(DISCORD_CLIENT_ID "1576028176453476484" CACHE STRING "Discord application id for Rich Presence")
+set(DISCORD_LARGE_IMAGE "https://raw.githubusercontent.com/fuyuri-smaile/yuri-airplay/main/standalone/assets/logo-1024.png"
+    CACHE STRING "Rich Presence art asset key or https URL")
+set(DISCORD_BUTTON_URL "https://github.com/fuyuri-smaile/yuri-airplay/releases/latest"
+    CACHE STRING "https link for the Rich Presence button")
+set(DISCORD_DEFS
+    DISCORD_CLIENT_ID="${DISCORD_CLIENT_ID}"
+    DISCORD_LARGE_IMAGE="${DISCORD_LARGE_IMAGE}"
+    DISCORD_BUTTON_URL="${DISCORD_BUTTON_URL}")
+
+# Sources shared by every platform
+set(COMMON_SOURCES
+    src/main.c
+    src/settings.c
+    src/overlay.c
+    src/home.c
+    src/discord.c
+    src/ui-strings.c
+    src/log.c
+    src/platform.c
+    src/menu.c)
+
+if(NOT WIN32)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/linux.cmake)
+    return()
+endif()
 
 if(NOT MSVC)
     message(FATAL_ERROR "Build with MSVC (see build.bat)")
 endif()
+enable_language(RC)
 
 set(REPO_DIR "${CMAKE_CURRENT_SOURCE_DIR}/..")
 set(DEPS_DIR "${REPO_DIR}/deps" CACHE PATH "Third-party dependency root")
@@ -120,28 +152,11 @@ set_target_properties(sdl2 PROPERTIES
     INTERFACE_INCLUDE_DIRECTORIES "${SDL2_ROOT}/include")
 
 # --- The program ---
-# Discord Rich Presence: the Application ID from
-# https://discord.com/developers/applications (empty = feature off).
-# The id is public (it is in every copy of the program); never put a client
-# secret or bot token here.
-set(DISCORD_CLIENT_ID "1576028176453476484" CACHE STRING "Discord application id for Rich Presence")
-set(DISCORD_LARGE_IMAGE "https://raw.githubusercontent.com/fuyuri-smaile/yuri-airplay/main/standalone/assets/logo-1024.png"
-    CACHE STRING "Rich Presence art asset key or https URL")
-set(DISCORD_BUTTON_URL "https://github.com/fuyuri-smaile/yuri-airplay/releases/latest"
-    CACHE STRING "https link for the Rich Presence button")
-set(DISCORD_DEFS
-    DISCORD_CLIENT_ID="${DISCORD_CLIENT_ID}"
-    DISCORD_LARGE_IMAGE="${DISCORD_LARGE_IMAGE}"
-    DISCORD_BUTTON_URL="${DISCORD_BUTTON_URL}")
 add_executable(airplay-receiver WIN32
-    src/main.c
+    ${COMMON_SOURCES}
     src/server.c
-    src/settings.c
-    src/overlay.c
-    src/home.c
-    src/discord.c
-    src/ui-strings.c
-    src/log.c
+    src/text-gdi.c
+    src/ui-win32.c
     src/h264-decoder.c
     ${REPO_DIR}/src/audio-decoder.c
     src/app.rc
@@ -162,14 +177,10 @@ set_target_properties(airplay-receiver PROPERTIES OUTPUT_NAME "YuriAirPlay")
 # Self-test: the real UI with tools/fake-server.c in place of the AirPlay
 # server, playing a local H.264 file. Not built by default, not installed.
 add_executable(airplay-receiver-selftest WIN32 EXCLUDE_FROM_ALL
-    src/main.c
+    ${COMMON_SOURCES}
     tools/fake-server.c
-    src/settings.c
-    src/overlay.c
-    src/home.c
-    src/discord.c
-    src/ui-strings.c
-    src/log.c
+    src/text-gdi.c
+    src/ui-win32.c
     src/h264-decoder.c
     src/app.rc
     src/app.manifest)

@@ -1,6 +1,12 @@
 #include "ui-strings.h"
 
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <stdbool.h>
+#include <stdlib.h>
+#include <string.h>
+#endif
 
 static const struct ui_strings english = {
 	.font = L"Segoe UI",
@@ -166,8 +172,68 @@ static const struct ui_strings thai = {
 	.startup_failed = L"Yuri AirPlay เริ่มทำงานไม่ได้:\n",
 };
 
+#ifndef _WIN32
+/* Linux: Bonjour is the Avahi daemon, and the "automatic" language
+ * follows the locale ($LANG). */
+static struct ui_strings english_linux, thai_linux;
+
+static void make_linux_strings(void)
+{
+	if (english_linux.font)
+		return;
+	english_linux = english;
+	english_linux.font = L"sans";
+	english_linux.err_bonjour_title = L"Avahi (Bonjour) is not available";
+	english_linux.err_bonjour_body =
+		L"Avahi lets iPhone, iPad and Mac find this computer.
+"
+		L"Install it: sudo apt install avahi-daemon libavahi-compat-libdnssd1
+"
+		L"then start it: sudo systemctl enable --now avahi-daemon";
+	english_linux.err_bonjour_stopped_title =
+		L"The Avahi daemon is not running";
+	english_linux.err_bonjour_stopped_body =
+		L"Apple devices can't find this computer until it runs.
+"
+		L"Start it: sudo systemctl enable --now avahi-daemon
+"
+		L"Yuri AirPlay reconnects by itself once it is back.";
+	english_linux.m_lang_auto = L"Automatic (system language)";
+
+	thai_linux = thai;
+	thai_linux.font = L"sans";
+	thai_linux.err_bonjour_title = L"ไม่พบ Avahi (Bonjour)";
+	thai_linux.err_bonjour_body =
+		L"Avahi ช่วยให้ iPhone, iPad และ Mac มองเห็นคอมพิวเตอร์เครื่องนี้
+"
+		L"ติดตั้ง: sudo apt install avahi-daemon libavahi-compat-libdnssd1
+"
+		L"แล้วเปิดใช้: sudo systemctl enable --now avahi-daemon";
+	thai_linux.err_bonjour_stopped_title = L"Avahi daemon หยุดทำงานอยู่";
+	thai_linux.err_bonjour_stopped_body =
+		L"iPhone, iPad และ Mac จะมองไม่เห็นเครื่องนี้จนกว่าจะเปิดใช้
+"
+		L"เปิดใช้: sudo systemctl enable --now avahi-daemon
+"
+		L"เมื่อกลับมาทำงาน Yuri AirPlay จะเชื่อมต่อใหม่เอง";
+	thai_linux.m_lang_auto = L"อัตโนมัติ (ตามภาษาของระบบ)";
+}
+
+static bool locale_is_thai(void)
+{
+	const char *vars[] = {"LC_ALL", "LC_MESSAGES", "LANG"};
+	for (int i = 0; i < 3; i++) {
+		const char *v = getenv(vars[i]);
+		if (v && *v)
+			return strncmp(v, "th", 2) == 0;
+	}
+	return false;
+}
+#endif
+
 const struct ui_strings *ui_strings_get(int language)
 {
+#ifdef _WIN32
 	switch (language) {
 	case UI_LANG_ENGLISH:
 		return &english;
@@ -178,4 +244,15 @@ const struct ui_strings *ui_strings_get(int language)
 			       ? &thai
 			       : &english;
 	}
+#else
+	make_linux_strings();
+	switch (language) {
+	case UI_LANG_ENGLISH:
+		return &english_linux;
+	case UI_LANG_THAI:
+		return &thai_linux;
+	default:
+		return locale_is_thai() ? &thai_linux : &english_linux;
+	}
+#endif
 }
