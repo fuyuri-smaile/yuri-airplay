@@ -73,6 +73,17 @@ struct ui_strings {
 	const wchar_t *m_home;
 	const wchar_t *home_discord;
 
+	/* in-app update (%ls = version) */
+	const wchar_t *up_idle;
+	const wchar_t *up_checking;
+	const wchar_t *up_latest;
+	const wchar_t *up_available;
+	const wchar_t *up_downloading; /* %d = percent */
+	const wchar_t *up_ready;
+	const wchar_t *up_installing;
+	const wchar_t *up_check_failed;
+	const wchar_t *up_failed;
+
 	/* Discord status (%ls = iPhone / iPad / Mac) */
 	const wchar_t *dc_home;
 	const wchar_t *dc_waiting;

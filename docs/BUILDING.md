@@ -73,11 +73,8 @@ build.bat              :: program  -> dist\YuriAirPlay\YuriAirPlay.exe
 build-installer.bat    :: program + installer -> dist\YuriAirPlay-Setup-<version>.exe
 ```
 
-Portable zip:
-
-```powershell
-Compress-Archive standalone\dist\YuriAirPlay standalone\dist\YuriAirPlay-win64.zip -Force
-```
+`build-installer.bat` also writes the release files: `YuriAirPlay-Setup.exe`,
+`YuriAirPlay-win64.zip` and `update.txt` (see [RELEASING.md](RELEASING.md)).
 
 Discord Rich Presence is off unless built with an Application ID:
 `set DISCORD_CLIENT_ID=...` before `build.bat` (see [DISCORD.md](DISCORD.md)).
@@ -95,6 +92,7 @@ The version comes from `project(airplay-receiver VERSION x.y.z)` in
 | `src/server.c` | wraps UxPlay's RAOP server and Bonjour registration |
 | `src/h264-decoder.c` | FFmpeg H.264 decoding |
 | `src/discord.c` | Discord Rich Presence over the local IPC pipe ([DISCORD.md](DISCORD.md)) |
+| `src/updater.c` | in-app updates from GitHub Releases (Windows) |
 | `src/settings.c` | `%APPDATA%\Yuri AirPlay\settings.ini` |
 | `src/ui-strings.c` | English and Thai texts |
 | `installer/YuriAirPlay.iss` | Inno Setup script |

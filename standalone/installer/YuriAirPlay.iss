@@ -40,6 +40,9 @@ PrivilegesRequiredOverridesAllowed=commandline
 ; Close a running copy before replacing its files
 AppMutex=Local\YuriAirPlay.SingleInstance,Local\AirPlayReceiver.SingleInstance
 CloseApplications=yes
+; /PORTABLE=1 (in-app update of an unzipped copy) only replaces the files
+Uninstallable=not IsPortable
+CreateUninstallRegKey=not IsPortable
 ShowLanguageDialog=yes
 DisableWelcomePage=no
 
@@ -67,8 +70,8 @@ Name: "desktopicon"; Description: "{cm:DesktopIcon}"; GroupDescription: "{cm:Sho
 [InstallDelete]
 ; Left over from versions named "AirPlay Receiver"
 Type: files; Name: "{app}\AirPlayReceiver.exe"
-Type: files; Name: "{autoprograms}\AirPlay Receiver.lnk"
-Type: files; Name: "{autodesktop}\AirPlay Receiver.lnk"
+Type: files; Name: "{autoprograms}\AirPlay Receiver.lnk"; Check: not IsPortable
+Type: files; Name: "{autodesktop}\AirPlay Receiver.lnk"; Check: not IsPortable
 
 [Files]
 Source: "{#SourceDir}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
@@ -78,8 +81,8 @@ Source: "{#SourceDir}\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\Allow-Firewall.bat"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
+Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"; Check: not IsPortable
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon; Check: not IsPortable
 
 [Run]
 ; Firewall: drop old rules for this program (including "Block" rules from a
@@ -98,6 +101,8 @@ Filename: "https://support.apple.com/kb/DL999"; Description: "{cm:GetBonjour}"; 
   Flags: postinstall shellexec skipifsilent; Check: not BonjourInstalled
 Filename: "{app}\{#AppExe}"; Description: "{cm:Launch}"; \
   Flags: postinstall nowait skipifsilent
+; In-app update: open the new version again, without setup's admin rights
+Filename: "{app}\{#AppExe}"; Flags: nowait runasoriginaluser; Check: IsUpdate
 
 [UninstallRun]
 Filename: "{sys}\netsh.exe"; \
@@ -105,6 +110,58 @@ Filename: "{sys}\netsh.exe"; \
   Flags: runhidden; RunOnceId: "DelFirewallRule"; Check: IsAdminInstallMode
 
 [Code]
+{ In-app update (src/updater.c) runs setup with /UPDATE=1. The program stays
+  open until setup really runs - the UAC prompt may be declined - so setup
+  creates the UpdateReady mutex and waits for the program to exit. }
+var
+  AppClosed, Finished: Boolean;
+
+function IsUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:UPDATE|0}') = '1';
+end;
+
+function IsPortable: Boolean;
+begin
+  Result := ExpandConstant('{param:PORTABLE|0}') = '1';
+end;
+
+function InitializeSetup: Boolean;
+var
+  I: Integer;
+begin
+  Result := True;
+  if IsUpdate then begin
+    CreateMutex('Local\YuriAirPlay.UpdateReady');
+    for I := 1 to 200 do begin
+      if not CheckForMutexes('Local\YuriAirPlay.SingleInstance') then begin
+        AppClosed := True;
+        Break;
+      end;
+      Sleep(100);
+    end;
+    Result := AppClosed;
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    Finished := True;
+end;
+
+procedure DeinitializeSetup;
+var
+  Dir: String;
+  Code: Integer;
+begin
+  { The update failed and was rolled back: open the old version again }
+  Dir := ExpandConstant('{param:DIR|}');
+  if AppClosed and not Finished and (Dir <> '') then
+    ExecAsOriginalUser(AddBackslash(Dir) + '{#AppExe}', '', '', SW_SHOWNORMAL,
+      ewNoWait, Code);
+end;
+
 function BonjourInstalled: Boolean;
 begin
   { The Bonjour service is what the program talks to }

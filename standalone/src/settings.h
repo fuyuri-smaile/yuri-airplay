@@ -20,6 +20,7 @@ struct settings {
 	bool topmost;
 	bool discord;          /* show Rich Presence in the Discord app */
 	char discord_id[32];   /* Discord application id ("" = build default) */
+	bool check_updates;    /* look for a new version at startup */
 	int language; /* enum ui_language */
 
 	/* per receiver window */

@@ -19,5 +19,8 @@ for /f "tokens=3" %%v in ('findstr /r /c:"^project(airplay-receiver VERSION" CMa
 if not defined APP_VERSION set "APP_VERSION=1.0.0"
 
 "%ISCC%" /Q "/DAppVersion=%APP_VERSION%" installer\YuriAirPlay.iss || exit /b 1
+
+REM Release files with fixed names, and update.txt for in-app updates
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\make-release.ps1" -Version %APP_VERSION% || exit /b 1
 echo.
 echo Done: %~dp0dist\YuriAirPlay-Setup-%APP_VERSION%.exe

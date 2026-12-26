@@ -37,6 +37,7 @@
 #include "settings.h"
 #include "ui-native.h"
 #include "ui-strings.h"
+#include "updater.h"
 
 #ifndef _WIN32
 #include "popup.h"
@@ -62,6 +63,11 @@
 #define DISCORD_BUTTON_URL ""
 #endif
 
+/* Where in-app updates come from (empty = off), see updater.h */
+#ifndef UPDATE_URL
+#define UPDATE_URL ""
+#endif
+
 #define AUDIO_RATE 44100
 #define AUDIO_CHANNELS 2
 #define AUDIO_MAX_QUEUE_MS 250
@@ -85,6 +91,7 @@ enum menu_cmd {
 	CMD_GET_BONJOUR,
 	CMD_EXIT,
 	CMD_HOME,
+	CMD_UPDATE,
 	CMD_RES_BASE = 100,
 	CMD_FPS_BASE = 200,
 	CMD_LANG_BASE = 300,
@@ -178,6 +185,7 @@ struct app {
 	Uint32 ev_frame;
 	Uint32 ev_state;
 	Uint32 ev_reset;
+	Uint32 ev_update;
 
 	struct receiver rx[MAX_RECEIVERS];
 
@@ -189,6 +197,9 @@ struct app {
 	bool home;
 	int hover;   /* enum home_control */
 	int pressed; /* enum home_control */
+	struct update_status update;
+	wchar_t update_label[96];
+	bool install_next; /* install as soon as the download is done */
 	SDL_Cursor *hand_cursor;
 	SDL_Cursor *arrow_cursor;
 
@@ -588,6 +599,101 @@ static void build_overlay_content(struct receiver *rx,
 	}
 }
 
+/* The update button's text, from the updater's current status. */
+static void refresh_update(struct app *app)
+{
+	const struct ui_strings *s = app->str;
+	wchar_t cur[24], ver[24];
+	update_get(&app->update);
+	MultiByteToWideChar(CP_UTF8, 0, APP_VERSION, -1, cur, 24);
+	MultiByteToWideChar(CP_UTF8, 0, app->update.version, -1, ver, 24);
+
+	wchar_t *out = app->update_label;
+	int max = (int)SDL_arraysize(app->update_label) - 1;
+	out[0] = 0;
+	switch (app->update.state) {
+	case UPDATE_OFF:
+		break;
+	case UPDATE_IDLE:
+		_snwprintf(out, max, s->up_idle, cur);
+		break;
+	case UPDATE_CHECKING:
+		_snwprintf(out, max, L"%ls", s->up_checking);
+		break;
+	case UPDATE_LATEST:
+		_snwprintf(out, max, s->up_latest, cur);
+		break;
+	case UPDATE_AVAILABLE:
+		_snwprintf(out, max, s->up_available, ver);
+		break;
+	case UPDATE_DOWNLOADING:
+		_snwprintf(out, max, s->up_downloading, app->update.percent);
+		break;
+	case UPDATE_READY:
+		_snwprintf(out, max, s->up_ready, ver);
+		break;
+	case UPDATE_INSTALLING:
+	case UPDATE_QUIT:
+		_snwprintf(out, max, L"%ls", s->up_installing);
+		break;
+	case UPDATE_CHECK_FAILED:
+		_snwprintf(out, max, L"%ls", s->up_check_failed);
+		break;
+	case UPDATE_FAILED:
+		_snwprintf(out, max, L"%ls", s->up_failed);
+		break;
+	}
+	out[max] = 0;
+}
+
+static void on_update_changed(void *opaque)
+{
+	push_event(((struct app *)opaque)->ev_update, 0);
+}
+
+static void install_update(struct app *app)
+{
+	update_install(app->str == ui_strings_get(UI_LANG_THAI));
+}
+
+/* The update button was clicked: do the next step. */
+static void advance_update(struct app *app)
+{
+	switch (app->update.state) {
+	case UPDATE_IDLE:
+	case UPDATE_LATEST:
+	case UPDATE_CHECK_FAILED:
+		update_check(false);
+		break;
+	case UPDATE_AVAILABLE:
+	case UPDATE_FAILED:
+		app->install_next = true;
+		update_download();
+		break;
+	case UPDATE_READY:
+		install_update(app);
+		break;
+	default: /* busy */
+		break;
+	}
+}
+
+static void handle_update_event(struct app *app)
+{
+	refresh_update(app);
+	if (app->home)
+		invalidate(&app->rx[0]);
+	if (app->update.state == UPDATE_QUIT)
+		app->quit = true;
+	/* One click does it all, but never interrupt a running session: then
+	 * the button waits on the home page. */
+	else if (app->update.state == UPDATE_READY && app->install_next) {
+		app->install_next = false;
+		if (app->home)
+			install_update(app);
+	}
+}
+
 static void fill_home_state(struct app *app, struct home_state *st)
 {
 	const struct ui_strings *s = app->str;
@@ -623,6 +729,15 @@ static void fill_home_state(struct app *app, struct home_state *st)
 	st->topmost = set->topmost;
 	st->show_home = set->show_home;
 	st->discord = set->discord;
+
+	refresh_update(app);
+	enum update_state up = app->update.state;
+	st->update_label = app->update_label[0] ? app->update_label : NULL;
+	st->update_highlight = up == UPDATE_AVAILABLE || up == UPDATE_READY;
+	st->update_clickable = up != UPDATE_CHECKING && up != UPDATE_DOWNLOADING &&
+			       up != UPDATE_INSTALLING && up != UPDATE_QUIT;
+	st->update_progress =
+		up == UPDATE_DOWNLOADING ? app->update.percent / 100.0f : 0;
 	st->hover = app->hover;
 	st->pressed = app->pressed;
 }
@@ -1329,6 +1444,9 @@ static void home_click(struct app *app, int id)
 		case HOME_DISCORD:
 			set->discord = !set->discord;
 			break;
+		case HOME_UPDATE:
+			advance_update(app);
+			return;
 		case HOME_RENAME: {
 			struct rename_state st;
 			app->pressed = HOME_NONE;
@@ -1527,6 +1645,10 @@ static void run_command(struct receiver *rx, int cmd)
 	case CMD_HOME:
 		go_home(app);
 		break;
+	case CMD_UPDATE:
+		go_home(app); /* shows the progress */
+		advance_update(app);
+		break;
 	case CMD_RESTART:
 		restart_all(app);
 		break;
@@ -1597,6 +1719,10 @@ static void build_menu(struct receiver *rx, struct menu *m)
 			 i == app->settings.language);
 	menu_add(m, -1, CMD_RESTART, s->m_restart, false);
 	menu_add(m, -1, CMD_HOME, s->m_home, false);
+	refresh_update(app);
+	if (app->update.state == UPDATE_AVAILABLE ||
+	    app->update.state == UPDATE_READY)
+		menu_add(m, -1, CMD_UPDATE, app->update_label, false);
 	menu_add_separator(m, -1);
 
 #ifdef _WIN32
@@ -1797,6 +1923,10 @@ static void handle_event(struct app *app, const SDL_Event *ev)
 		break;
 
 	default:
+		if (ev->type == app->ev_update) {
+			handle_update_event(app);
+			break;
+		}
 		if (ev->type != app->ev_frame && ev->type != app->ev_state &&
 		    ev->type != app->ev_reset)
 			break;
@@ -1890,10 +2020,11 @@ int main(int argc, char **argv)
 		return 1;
 	}
 
-	Uint32 events = SDL_RegisterEvents(3);
+	Uint32 events = SDL_RegisterEvents(4);
 	app.ev_frame = events;
 	app.ev_state = events + 1;
 	app.ev_reset = events + 2;
+	app.ev_update = events + 3;
 
 	for (int i = 0; i < MAX_RECEIVERS; i++) {
 		struct receiver *rx = &app.rx[i];
@@ -1924,6 +2055,10 @@ int main(int argc, char **argv)
 	app.started_at = (int64_t)time(NULL);
 	discord_start(app.settings.discord_id[0] ? app.settings.discord_id
 						 : DISCORD_CLIENT_ID);
+
+	update_init(APP_VERSION, UPDATE_URL, on_update_changed, &app);
+	if (app.settings.check_updates)
+		update_check(true);
 
 	if (!open_window(&app.rx[0])) {
 		fatal(app.str, SDL_GetError());
@@ -1976,6 +2111,7 @@ int main(int argc, char **argv)
 	if (app.arrow_cursor)
 		SDL_FreeCursor(app.arrow_cursor);
 	discord_stop();
+	update_shutdown();
 	SDL_Quit();
 
 	log_close();

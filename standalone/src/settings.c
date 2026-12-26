@@ -169,6 +169,8 @@ void settings_load(struct settings *s)
 	GetPrivateProfileStringW(L"discord", L"client_id", L"", buf, 64, file);
 	WideCharToMultiByte(CP_UTF8, 0, buf, -1, s->discord_id,
 			    sizeof(s->discord_id), NULL, NULL);
+	s->check_updates =
+		GetPrivateProfileIntW(L"update", L"check", 1, file) != 0;
 	s->language = (int)GetPrivateProfileIntW(L"window", L"language", 0, file);
 
 	for (int i = 0; i < MAX_RECEIVERS; i++) {
@@ -232,6 +234,8 @@ void settings_save(const struct settings *s)
 				   s->topmost ? L"1" : L"0", file);
 	WritePrivateProfileStringW(L"discord", L"enabled",
 				   s->discord ? L"1" : L"0", file);
+	WritePrivateProfileStringW(L"update", L"check",
+				   s->check_updates ? L"1" : L"0", file);
 	if (s->discord_id[0]) {
 		MultiByteToWideChar(CP_UTF8, 0, s->discord_id, -1, buf, 64);
 		WritePrivateProfileStringW(L"discord", L"client_id", buf, file);

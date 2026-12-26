@@ -242,7 +242,7 @@ static void device_glyph(struct canvas *cv, int device, float cx, float cy,
 
 /* ---------- layout ---------- */
 
-enum ctl_kind { K_CARD, K_SEG, K_TOGGLE, K_CHECK, K_PRIMARY, K_BUTTON };
+enum ctl_kind { K_CARD, K_SEG, K_TOGGLE, K_CHECK, K_PRIMARY, K_BUTTON, K_UPDATE };
 
 struct ctl {
 	int id;
@@ -284,6 +284,7 @@ struct layout {
 #define SETTINGS_Y 266.0f
 #define ROW_H 54.0f
 #define SEG_H 36.0f
+#define UPDATE_W 240.0f
 
 static void add(struct layout *l, int id, enum ctl_kind kind, float x, float y,
 		float w, float h, const wchar_t *label, bool on)
@@ -360,6 +361,10 @@ static void build(const struct home_state *st, int width, int height,
 	add(l, HOME_DISCORD, K_TOGGLE, RIGHT_X + RIGHT_W - 20 - 50,
 	    SETTINGS_Y + 5 * ROW_H + (ROW_H - 28) / 2, 50, 28, NULL,
 	    st->discord);
+
+	if (st->update_label)
+		add(l, HOME_UPDATE, K_UPDATE, RIGHT_X + RIGHT_W - UPDATE_W, 22,
+		    UPDATE_W, 32, st->update_label, st->update_highlight);
 
 	/* left column */
 	float lx = LEFT_X + LEFT_PAD;
@@ -500,6 +505,21 @@ static void draw_shapes(struct canvas *cv, const struct layout *l,
 			accent_fill(cv, x, y, w, h, PS(16),
 				    down ? -0.12f : hover ? 0.1f : 0);
 			break;
+		case K_UPDATE:
+			hover = hover && st->update_clickable;
+			if (c->on) {
+				accent_fill(cv, x, y, w, h, h / 2,
+					    down ? -0.12f : hover ? 0.1f : 0);
+				break;
+			}
+			fill(cv, x, y, w, h, h / 2, C(hover ? 0x1e2630 : 0x141920, 1));
+			if (st->update_progress > 0)
+				accent_fill(cv, x, y,
+					    fmaxf(h, w * st->update_progress), h,
+					    h / 2, -0.25f);
+			outline(cv, x, y, w, h, h / 2, PS(1),
+				C(hover ? 0x4a5a6c : 0x262d37, 1));
+			break;
 		case K_BUTTON:
 			fill(cv, x, y, w, h, h / 2,
 			     C(down ? 0x141a21 : hover ? 0x243040 : 0x1a222c, 1));
@@ -582,6 +602,14 @@ static void draw_text(struct text_target *dc, const struct layout *l,
 			text(dc, l, &f->caps, 0xd8f3ff, s->home_start_hint,
 			     c->x, c->y, c->w - 18, c->h, ONE_LINE | RIGHT);
 			break;
+		case K_UPDATE:
+			text(dc, l, &f->small,
+			     c->on || st->update_progress > 0 ? TEXT_ON_ACCENT
+			     : hover                          ? TEXT_1
+							      : TEXT_2,
+			     c->label, c->x + 12, c->y, c->w - 24, c->h,
+			     ONE_LINE | CENTER);
+			break;
 		case K_BUTTON:
 			text(dc, l, &f->small, TEXT_1, c->label, c->x, c->y,
 			     c->w, c->h, ONE_LINE | CENTER);
@@ -641,7 +669,9 @@ int home_hit(const struct home_state *st, int width, int height, int x, int y)
 		const struct ctl *c = &l.c[i];
 		if (lx >= c->x && lx < c->x + c->w && ly >= c->y &&
 		    ly < c->y + c->h)
-			return c->id;
+			return c->id == HOME_UPDATE && !st->update_clickable
+				       ? HOME_NONE
+				       : c->id;
 	}
 	return HOME_NONE;
 }

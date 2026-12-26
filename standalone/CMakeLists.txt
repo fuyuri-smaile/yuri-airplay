@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(airplay-receiver VERSION 1.0.0 LANGUAGES C)
+project(airplay-receiver VERSION 1.1.0 LANGUAGES C)
 
 # Standalone AirPlay receiver for Windows and Linux: the plugin's AirPlay
 # pipeline (UxPlay + FFmpeg) with its own window and audio output (SDL2)
@@ -19,6 +19,11 @@ set(DISCORD_DEFS
     DISCORD_LARGE_IMAGE="${DISCORD_LARGE_IMAGE}"
     DISCORD_BUTTON_URL="${DISCORD_BUTTON_URL}")
 
+# In-app updates (Windows): where releases live (empty = feature off). Each
+# release needs YuriAirPlay-Setup.exe and update.txt, see docs/RELEASING.md.
+set(UPDATE_URL "https://github.com/fuyuri-smaile/yuri-airplay/releases"
+    CACHE STRING "Releases URL for in-app updates")
+
 # Sources shared by every platform
 set(COMMON_SOURCES
     src/main.c
@@ -26,6 +31,7 @@ set(COMMON_SOURCES
     src/overlay.c
     src/home.c
     src/discord.c
+    src/updater.c
     src/ui-strings.c
     src/log.c
     src/platform.c
@@ -167,9 +173,10 @@ target_include_directories(airplay-receiver PRIVATE
     ${REPO_DIR}/src)
 target_compile_definitions(airplay-receiver PRIVATE
     SDL_MAIN_HANDLED UNICODE _UNICODE
-    APP_VERSION="${PROJECT_VERSION}" ${DISCORD_DEFS})
+    APP_VERSION="${PROJECT_VERSION}" UPDATE_URL="${UPDATE_URL}" ${DISCORD_DEFS})
 target_link_libraries(airplay-receiver PRIVATE
-    airplay ffmpeg sdl2 user32 gdi32 shell32 comctl32)
+    airplay ffmpeg sdl2 user32 gdi32 shell32 comctl32
+    winhttp bcrypt ole32 advapi32)
 target_compile_options(airplay-receiver PRIVATE /W3)
 target_link_options(airplay-receiver PRIVATE /ENTRY:wmainCRTStartup)
 set_target_properties(airplay-receiver PROPERTIES OUTPUT_NAME "YuriAirPlay")
@@ -189,7 +196,7 @@ target_compile_definitions(airplay-receiver-selftest PRIVATE
     SDL_MAIN_HANDLED UNICODE _UNICODE APP_VERSION="${PROJECT_VERSION}-selftest"
     AIRPLAY_SELFTEST ${DISCORD_DEFS})
 target_link_libraries(airplay-receiver-selftest PRIVATE
-    ffmpeg sdl2 user32 gdi32 shell32)
+    ffmpeg sdl2 user32 gdi32 shell32 winhttp bcrypt ole32 advapi32)
 target_link_options(airplay-receiver-selftest PRIVATE /ENTRY:wmainCRTStartup)
 # Own folder so it is not mistaken for the real program
 set_target_properties(airplay-receiver-selftest PROPERTIES
