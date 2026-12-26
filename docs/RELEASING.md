@@ -30,6 +30,7 @@ https://github.com/<เจ้าของ>/<ชื่อ-repo>/releases/latest/d
 1. แก้เลขเวอร์ชัน
    - `standalone/CMakeLists.txt` → `project(airplay-receiver VERSION x.y.z ...)`
    - `standalone/src/app.rc` → `FILEVERSION` / `PRODUCTVERSION` และสตริง `FileVersion`
+   - `standalone/src/app.manifest` → `version`
    - `website/src/lib/site.ts` → `version`
 2. เพิ่มรายการใน [CHANGELOG.md](../CHANGELOG.md)
 3. Build
@@ -39,27 +40,28 @@ https://github.com/<เจ้าของ>/<ชื่อ-repo>/releases/latest/d
    build-installer.bat
    ```
 
-4. เตรียมไฟล์ชื่อคงที่
-
-   ```powershell
-   cd standalone\dist
-   Copy-Item YuriAirPlay-Setup-x.y.z.exe YuriAirPlay-Setup.exe -Force
-   Compress-Archive YuriAirPlay YuriAirPlay-win64.zip -Force
-   ```
+4. ตรวจว่าใน `standalone\dist` มีไฟล์ครบ 3 ไฟล์ (สคริปต์สร้างให้แล้ว)
+   - `YuriAirPlay-Setup.exe`
+   - `YuriAirPlay-win64.zip`
+   - `update.txt` — เวอร์ชัน ขนาด และ SHA-256 ของตัวติดตั้ง ระบบอัปเดตในโปรแกรมอ่านไฟล์นี้
 
 5. Commit, push แล้วสร้าง Release (ใช้ [GitHub CLI](https://cli.github.com/))
 
    ```powershell
    git tag vx.y.z
    git push origin main --tags
-   gh release create vx.y.z YuriAirPlay-Setup.exe YuriAirPlay-win64.zip `
+   gh release create vx.y.z YuriAirPlay-Setup.exe YuriAirPlay-win64.zip update.txt `
      --title "Yuri AirPlay x.y.z" --notes-file ..\..\CHANGELOG.md
    ```
 
    หรือทำผ่านเว็บ: GitHub → Releases → **Draft a new release** → เลือก tag →
-   ลากไฟล์ทั้งสองไปวาง → **Publish release**
+   ลากไฟล์ทั้งสามไปวาง → **Publish release**
 
-6. ทดสอบลิงก์ตรงทั้งสองตัวในเบราว์เซอร์
+6. ทดสอบลิงก์ตรงทั้งสองตัวในเบราว์เซอร์ และเปิดโปรแกรมเวอร์ชันก่อนหน้าดูว่าขึ้นปุ่มอัปเดต
+
+> **ระบบอัปเดตในโปรแกรม:** tag ต้องเป็น `v` ตามด้วยเลขเวอร์ชันเดียวกับใน `update.txt`
+> และ `update.txt` กับ `YuriAirPlay-Setup.exe` ต้องมาจากการ build ครั้งเดียวกัน
+> ถ้าลืมแนบ `update.txt` โปรแกรมที่ผู้ใช้มีอยู่จะไม่เห็นเวอร์ชันใหม่
 
 ## ทางเลือกอื่นสำหรับลิงก์ตรง
 

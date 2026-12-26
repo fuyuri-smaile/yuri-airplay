@@ -24,6 +24,7 @@ enum home_control {
 	HOME_TOPMOST,
 	HOME_SHOW_HOME,
 	HOME_DISCORD,
+	HOME_UPDATE,
 	HOME_DEVICE_BASE = 100, /* + enum home_device */
 	HOME_COUNT_BASE = 200,  /* + number of receivers (1..) */
 	HOME_RES_BASE = 300,    /* + index into the resolution labels */
@@ -50,6 +51,11 @@ struct home_state {
 	bool topmost;
 	bool show_home;
 	bool discord;
+	/* the update button (top right); no label = hidden */
+	const wchar_t *update_label;
+	bool update_highlight; /* an update is waiting */
+	bool update_clickable;
+	float update_progress; /* 0..1 while downloading, else 0 */
 	int hover;   /* enum home_control under the mouse */
 	int pressed; /* enum home_control held down */
 };

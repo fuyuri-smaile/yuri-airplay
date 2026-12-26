@@ -1,6 +1,43 @@
 # Building Yuri AirPlay
 
-Everything builds on Windows 10/11 x64.
+The program builds on Windows 10/11 x64 (MSVC) and on Linux (GCC). The
+installer and the website build on Windows; the website also on Linux/macOS.
+
+## Linux (`standalone/`)
+
+Tested target: Ubuntu 24.04+ / Debian 13+ (Wayland or X11).
+
+```bash
+sudo apt install build-essential cmake ninja-build pkg-config git   libsdl2-dev libsdl2-ttf-dev libsdl2-image-dev libfontconfig-dev   libavcodec-dev libavutil-dev libswscale-dev libswresample-dev   libssl-dev libplist-dev libavahi-compat-libdnssd-dev   avahi-daemon zenity fonts-noto-core
+sudo systemctl enable --now avahi-daemon
+
+cd standalone
+bash fetch-deps.sh                 # Linux: only fetches + patches UxPlay
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+./build/yuri-airplay               # or: sudo cmake --install build
+```
+
+`cmake --install` puts `yuri-airplay` in `bin/`, the logo in
+`share/yuri-airplay/`, an icon and a `.desktop` entry, so it shows up in the
+application menu.
+
+Linux differences: Bonjour is the Avahi daemon; the right-click menu is drawn
+inside the window; renaming uses `zenity` (or `kdialog`); settings and the log
+are in `~/.config/yuri-airplay/`; Discord status works with the Discord app,
+including the Flatpak and Snap versions. If a firewall (ufw) is active, open
+TCP 7000, 7100 and UDP 6000, 6001, 7011 (plus 7002, 7102, 6002, 6003, 7013 for
+a second device).
+
+| Linux file | Purpose |
+| --- | --- |
+| `linux.cmake` | Linux build (pkg-config libraries) |
+| `src/text-ttf.c` | text via SDL_ttf + fontconfig (Windows: `text-gdi.c`) |
+| `src/ui-linux.c` | message boxes, xdg-open, lock file, zenity (Windows: `ui-win32.c`) |
+| `src/popup.c` | in-window right-click menu |
+| `src/platform.c` | POSIX versions of the Win32 basics in `platform.h` |
+
+## Windows
 
 ## Program and installer (`standalone/`)
 
@@ -36,11 +73,8 @@ build.bat              :: program  -> dist\YuriAirPlay\YuriAirPlay.exe
 build-installer.bat    :: program + installer -> dist\YuriAirPlay-Setup-<version>.exe
 ```
 
-Portable zip:
-
-```powershell
-Compress-Archive standalone\dist\YuriAirPlay standalone\dist\YuriAirPlay-win64.zip -Force
-```
+`build-installer.bat` also writes the release files: `YuriAirPlay-Setup.exe`,
+`YuriAirPlay-win64.zip` and `update.txt` (see [RELEASING.md](RELEASING.md)).
 
 Discord Rich Presence is off unless built with an Application ID:
 `set DISCORD_CLIENT_ID=...` before `build.bat` (see [DISCORD.md](DISCORD.md)).
@@ -58,6 +92,7 @@ The version comes from `project(airplay-receiver VERSION x.y.z)` in
 | `src/server.c` | wraps UxPlay's RAOP server and Bonjour registration |
 | `src/h264-decoder.c` | FFmpeg H.264 decoding |
 | `src/discord.c` | Discord Rich Presence over the local IPC pipe ([DISCORD.md](DISCORD.md)) |
+| `src/updater.c` | in-app updates from GitHub Releases (Windows) |
 | `src/settings.c` | `%APPDATA%\Yuri AirPlay\settings.ini` |
 | `src/ui-strings.c` | English and Thai texts |
 | `installer/YuriAirPlay.iss` | Inno Setup script |

@@ -24,6 +24,7 @@ Made by team **[Fuyuri TR](https://fuyuri.net/)**
 - Full screen (F11 / double-click), mute (M), always on top
 - Thai and English user interface and installer
 - Installer that opens Windows Firewall, checks for Bonjour and uninstalls cleanly
+- In-app updates: one click on the home page downloads and installs the new version (Windows, since 1.1.0)
 - Discord status (Rich Presence): friends see when you are mirroring; can be turned off, never shows device names ([docs/DISCORD.md](docs/DISCORD.md), Thai)
 - Recovers by itself when the Bonjour service comes back after stopping
 

@@ -3,9 +3,7 @@
 #include <math.h>
 #include <string.h>
 
-#include <windows.h>
-
-#include "resource.h"
+#include "text.h"
 
 /* ---------- colours ---------- */
 
@@ -17,7 +15,6 @@ struct col {
 	((struct col){(float)(((hex) >> 16) & 0xff),                     \
 		      (float)(((hex) >> 8) & 0xff), (float)((hex)&0xff), \
 		      (alpha)})
-#define GDI(hex) RGB(((hex) >> 16) & 0xff, ((hex) >> 8) & 0xff, (hex)&0xff)
 
 #define ACCENT_1 0x2dd4bf /* teal, as in the logo */
 #define ACCENT_2 0x2563eb /* blue */
@@ -245,7 +242,7 @@ static void device_glyph(struct canvas *cv, int device, float cx, float cy,
 
 /* ---------- layout ---------- */
 
-enum ctl_kind { K_CARD, K_SEG, K_TOGGLE, K_CHECK, K_PRIMARY, K_BUTTON };
+enum ctl_kind { K_CARD, K_SEG, K_TOGGLE, K_CHECK, K_PRIMARY, K_BUTTON, K_UPDATE };
 
 struct ctl {
 	int id;
@@ -287,6 +284,7 @@ struct layout {
 #define SETTINGS_Y 266.0f
 #define ROW_H 54.0f
 #define SEG_H 36.0f
+#define UPDATE_W 240.0f
 
 static void add(struct layout *l, int id, enum ctl_kind kind, float x, float y,
 		float w, float h, const wchar_t *label, bool on)
@@ -364,6 +362,10 @@ static void build(const struct home_state *st, int width, int height,
 	    SETTINGS_Y + 5 * ROW_H + (ROW_H - 28) / 2, 50, 28, NULL,
 	    st->discord);
 
+	if (st->update_label)
+		add(l, HOME_UPDATE, K_UPDATE, RIGHT_X + RIGHT_W - UPDATE_W, 22,
+		    UPDATE_W, 32, st->update_label, st->update_highlight);
+
 	/* left column */
 	float lx = LEFT_X + LEFT_PAD;
 	float lw = LEFT_W - 2 * LEFT_PAD;
@@ -377,31 +379,25 @@ static void build(const struct home_state *st, int width, int height,
 /* ---------- text ---------- */
 
 struct fonts {
-	HFONT title, heading, body, small, label, button, caps;
+	struct text_style title, heading, body, small, label, button, caps;
 };
 
-static HFONT make_font(const wchar_t *face, float px, int weight)
-{
-	return CreateFontW(-(int)(px + 0.5f), 0, 0, 0, weight, FALSE, FALSE,
-			   FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-			   CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-			   DEFAULT_PITCH | FF_DONTCARE, face);
-}
+#define ONE_LINE (TEXT_VCENTER | TEXT_ELLIPSIS)
+#define CENTER TEXT_CENTER
+#define RIGHT TEXT_RIGHT
+#define WRAP TEXT_WRAP
 
-static void text(HDC dc, const struct layout *l, HFONT font, int color,
+static void text(struct text_target *t, const struct layout *l,
+		 const struct text_style *font, uint32_t color,
 		 const wchar_t *str, float x, float y, float w, float h,
-		 UINT flags)
+		 unsigned flags)
 {
 	if (!str || !*str)
 		return;
-	RECT r = {(LONG)(l->ox + x * l->s), (LONG)(l->oy + y * l->s),
-		  (LONG)(l->ox + (x + w) * l->s), (LONG)(l->oy + (y + h) * l->s)};
-	SelectObject(dc, font);
-	SetTextColor(dc, GDI(color));
-	DrawTextW(dc, str, -1, &r, flags | DT_NOPREFIX);
+	int x0 = (int)(l->ox + x * l->s), y0 = (int)(l->oy + y * l->s);
+	int x1 = (int)(l->ox + (x + w) * l->s), y1 = (int)(l->oy + (y + h) * l->s);
+	text_draw(t, font, color, str, x0, y0, x1 - x0, y1 - y0, flags);
 }
-
-#define ONE_LINE (DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS)
 
 /* ---------- drawing ---------- */
 
@@ -509,6 +505,21 @@ static void draw_shapes(struct canvas *cv, const struct layout *l,
 			accent_fill(cv, x, y, w, h, PS(16),
 				    down ? -0.12f : hover ? 0.1f : 0);
 			break;
+		case K_UPDATE:
+			hover = hover && st->update_clickable;
+			if (c->on) {
+				accent_fill(cv, x, y, w, h, h / 2,
+					    down ? -0.12f : hover ? 0.1f : 0);
+				break;
+			}
+			fill(cv, x, y, w, h, h / 2, C(hover ? 0x1e2630 : 0x141920, 1));
+			if (st->update_progress > 0)
+				accent_fill(cv, x, y,
+					    fmaxf(h, w * st->update_progress), h,
+					    h / 2, -0.25f);
+			outline(cv, x, y, w, h, h / 2, PS(1),
+				C(hover ? 0x4a5a6c : 0x262d37, 1));
+			break;
 		case K_BUTTON:
 			fill(cv, x, y, w, h, h / 2,
 			     C(down ? 0x141a21 : hover ? 0x243040 : 0x1a222c, 1));
@@ -519,7 +530,7 @@ static void draw_shapes(struct canvas *cv, const struct layout *l,
 	}
 }
 
-static void draw_text(HDC dc, const struct layout *l,
+static void draw_text(struct text_target *dc, const struct layout *l,
 		      const struct home_state *st, const struct fonts *f)
 {
 	const struct ui_strings *s = st->str;
@@ -527,40 +538,32 @@ static void draw_text(HDC dc, const struct layout *l,
 	float lw = LEFT_W - 2 * LEFT_PAD;
 
 	/* logo */
-	int icon_px = (int)PS(68);
-	HICON icon = (HICON)LoadImageW(GetModuleHandleW(NULL),
-				       MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON,
-				       icon_px, icon_px, LR_DEFAULTCOLOR);
-	if (icon) {
-		DrawIconEx(dc, (int)PX(lx - 2), (int)PY(52), icon, icon_px,
-			   icon_px, 0, NULL, DI_NORMAL);
-		DestroyIcon(icon);
-	}
+	text_draw_icon(dc, (int)PX(lx - 2), (int)PY(52), (int)PS(68));
 
-	text(dc, l, f->title, TEXT_1, L"Yuri AirPlay", lx, 132, lw, 38,
+	text(dc, l, &f->title, TEXT_1, L"Yuri AirPlay", lx, 132, lw, 38,
 	     ONE_LINE);
-	text(dc, l, f->body, TEXT_2, s->home_subtitle, lx, 174, lw, 70,
-	     DT_WORDBREAK);
+	text(dc, l, &f->body, TEXT_2, s->home_subtitle, lx, 174, lw, 70,
+	     WRAP);
 
-	text(dc, l, f->caps, TEXT_3, s->home_name_label, lx, 266, lw, 20,
+	text(dc, l, &f->caps, TEXT_3, s->home_name_label, lx, 266, lw, 20,
 	     ONE_LINE);
-	text(dc, l, f->heading, TEXT_1, st->name[0], lx, 288, lw, 28,
+	text(dc, l, &f->heading, TEXT_1, st->name[0], lx, 288, lw, 28,
 	     ONE_LINE);
 	if (st->receivers > 1)
-		text(dc, l, f->body, TEXT_2, st->name[1], lx, 316, lw, 24,
+		text(dc, l, &f->body, TEXT_2, st->name[1], lx, 316, lw, 24,
 		     ONE_LINE);
 
-	text(dc, l, f->small, TEXT_3, s->ready_note, lx, 402, lw, 56,
-	     DT_WORDBREAK);
+	text(dc, l, &f->small, TEXT_3, s->ready_note, lx, 402, lw, 56,
+	     WRAP);
 
 	/* right column titles */
-	text(dc, l, f->heading, TEXT_1, s->home_device_title, RIGHT_X + 4, 24,
+	text(dc, l, &f->heading, TEXT_1, s->home_device_title, RIGHT_X + 4, 24,
 	     RIGHT_W, 30, ONE_LINE);
-	text(dc, l, f->heading, TEXT_1, s->home_settings_title, RIGHT_X + 4,
+	text(dc, l, &f->heading, TEXT_1, s->home_settings_title, RIGHT_X + 4,
 	     SETTINGS_TITLE_Y - 2, RIGHT_W, 30, ONE_LINE);
 
 	for (int i = 0; i < ROWS; i++)
-		text(dc, l, f->label, TEXT_1, l->row_label[i], RIGHT_X + 22,
+		text(dc, l, &f->label, TEXT_1, l->row_label[i], RIGHT_X + 22,
 		     SETTINGS_Y + i * ROW_H, i >= 4 ? 420.0f : 150.0f, ROW_H,
 		     ONE_LINE);
 
@@ -575,33 +578,41 @@ static void draw_text(HDC dc, const struct layout *l,
 		switch (c->kind) {
 		case K_CARD: {
 			int d = c->id - HOME_DEVICE_BASE;
-			text(dc, l, f->heading, c->on ? TEXT_1 : 0xd6dbe2,
+			text(dc, l, &f->heading, c->on ? TEXT_1 : 0xd6dbe2,
 			     device_names[d], c->x, c->y + 100, c->w, 26,
-			     ONE_LINE | DT_CENTER);
-			text(dc, l, f->small, c->on ? 0x99f6e4 : TEXT_3,
+			     ONE_LINE | CENTER);
+			text(dc, l, &f->small, c->on ? 0x99f6e4 : TEXT_3,
 			     device_desc[d], c->x + 8, c->y + 124, c->w - 16,
-			     22, ONE_LINE | DT_CENTER);
+			     22, ONE_LINE | CENTER);
 			break;
 		}
 		case K_SEG:
-			text(dc, l, f->small,
+			text(dc, l, &f->small,
 			     c->on ? TEXT_ON_ACCENT : hover ? TEXT_1 : TEXT_2,
 			     c->label, c->x, c->y, c->w, c->h,
-			     ONE_LINE | DT_CENTER);
+			     ONE_LINE | CENTER);
 			break;
 		case K_CHECK:
-			text(dc, l, f->small, hover ? TEXT_1 : TEXT_2, c->label,
+			text(dc, l, &f->small, hover ? TEXT_1 : TEXT_2, c->label,
 			     c->x + 30, c->y, c->w - 30, c->h, ONE_LINE);
 			break;
 		case K_PRIMARY:
-			text(dc, l, f->button, TEXT_ON_ACCENT, c->label, c->x,
-			     c->y, c->w, c->h, ONE_LINE | DT_CENTER);
-			text(dc, l, f->caps, 0xd8f3ff, s->home_start_hint,
-			     c->x, c->y, c->w - 18, c->h, ONE_LINE | DT_RIGHT);
+			text(dc, l, &f->button, TEXT_ON_ACCENT, c->label, c->x,
+			     c->y, c->w, c->h, ONE_LINE | CENTER);
+			text(dc, l, &f->caps, 0xd8f3ff, s->home_start_hint,
+			     c->x, c->y, c->w - 18, c->h, ONE_LINE | RIGHT);
+			break;
+		case K_UPDATE:
+			text(dc, l, &f->small,
+			     c->on || st->update_progress > 0 ? TEXT_ON_ACCENT
+			     : hover                          ? TEXT_1
+							      : TEXT_2,
+			     c->label, c->x + 12, c->y, c->w - 24, c->h,
+			     ONE_LINE | CENTER);
 			break;
 		case K_BUTTON:
-			text(dc, l, f->small, TEXT_1, c->label, c->x, c->y,
-			     c->w, c->h, ONE_LINE | DT_CENTER);
+			text(dc, l, &f->small, TEXT_1, c->label, c->x, c->y,
+			     c->w, c->h, ONE_LINE | CENTER);
 			break;
 		default:
 			break;
@@ -626,61 +637,25 @@ bool home_render(uint32_t *pixels, int width, int height,
 	struct layout l;
 	build(st, width, height, &l);
 
-	BITMAPINFO bi;
-	memset(&bi, 0, sizeof(bi));
-	bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
-	bi.bmiHeader.biWidth = width;
-	bi.bmiHeader.biHeight = -height; /* top-down */
-	bi.bmiHeader.biPlanes = 1;
-	bi.bmiHeader.biBitCount = 32;
-	bi.bmiHeader.biCompression = BI_RGB;
-
-	HDC dc = CreateCompatibleDC(NULL);
-	void *bits = NULL;
-	HBITMAP bmp = dc ? CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &bits, NULL, 0)
-			 : NULL;
-	if (!dc || !bmp || !bits) {
-		if (bmp)
-			DeleteObject(bmp);
-		if (dc)
-			DeleteDC(dc);
-		return false;
-	}
-	HGDIOBJ old_bmp = SelectObject(dc, bmp);
-
-	struct canvas cv = {bits, width, height};
+	struct canvas cv = {pixels, width, height};
 	draw_shapes(&cv, &l, st);
-	GdiFlush();
 
 	const wchar_t *face = st->str->font ? st->str->font : L"Segoe UI";
 	float s = l.s;
 	struct fonts f = {
-		.title = make_font(face, 27 * s, FW_BOLD),
-		.heading = make_font(face, 17 * s, FW_SEMIBOLD),
-		.body = make_font(face, 14.5f * s, FW_NORMAL),
-		.small = make_font(face, 13.5f * s, FW_NORMAL),
-		.label = make_font(face, 15 * s, FW_NORMAL),
-		.button = make_font(face, 18 * s, FW_BOLD),
-		.caps = make_font(face, 11.5f * s, FW_SEMIBOLD),
+		.title = {face, 27 * s, TEXT_BOLD, false},
+		.heading = {face, 17 * s, TEXT_SEMIBOLD, false},
+		.body = {face, 14.5f * s, TEXT_NORMAL, false},
+		.small = {face, 13.5f * s, TEXT_NORMAL, false},
+		.label = {face, 15 * s, TEXT_NORMAL, false},
+		.button = {face, 18 * s, TEXT_BOLD, false},
+		.caps = {face, 11.5f * s, TEXT_SEMIBOLD, false},
 	};
-	HGDIOBJ old_font = SelectObject(dc, f.body);
-	SetBkMode(dc, TRANSPARENT);
-	draw_text(dc, &l, st, &f);
-	GdiFlush();
-
-	memcpy(pixels, bits, (size_t)width * height * 4);
-
-	SelectObject(dc, old_font);
-	SelectObject(dc, old_bmp);
-	DeleteObject(f.title);
-	DeleteObject(f.heading);
-	DeleteObject(f.body);
-	DeleteObject(f.small);
-	DeleteObject(f.label);
-	DeleteObject(f.button);
-	DeleteObject(f.caps);
-	DeleteObject(bmp);
-	DeleteDC(dc);
+	struct text_target *t = text_begin(pixels, width, height);
+	if (!t)
+		return false;
+	draw_text(t, &l, st, &f);
+	text_end(t);
 	return true;
 }
 
@@ -694,7 +669,9 @@ int home_hit(const struct home_state *st, int width, int height, int x, int y)
 		const struct ctl *c = &l.c[i];
 		if (lx >= c->x && lx < c->x + c->w && ly >= c->y &&
 		    ly < c->y + c->h)
-			return c->id;
+			return c->id == HOME_UPDATE && !st->update_clickable
+				       ? HOME_NONE
+				       : c->id;
 	}
 	return HOME_NONE;
 }

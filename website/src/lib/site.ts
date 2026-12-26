@@ -8,7 +8,7 @@ export const GITHUB_REPO =
 
 export const site = {
   name: "Yuri AirPlay",
-  version: "1.0.0",
+  version: "1.1.0",
   year: 2026,
   url: process.env.NEXT_PUBLIC_SITE_URL || "https://yuri.fuyuri.net",
   tagline: "สะท้อนหน้าจอ iPhone, iPad และ Mac มาที่คอมพิวเตอร์ Windows",

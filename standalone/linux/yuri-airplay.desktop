@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Yuri AirPlay
+GenericName=AirPlay Receiver
+GenericName[th]=ตัวรับภาพ AirPlay
+Comment=Mirror an iPhone, iPad or Mac screen with AirPlay
+Comment[th]=แสดงหน้าจอ iPhone, iPad หรือ Mac บนคอมพิวเตอร์ผ่าน AirPlay
+Exec=yuri-airplay
+Icon=yuri-airplay
+Terminal=false
+Categories=AudioVideo;Video;Network;
+Keywords=AirPlay;mirror;screen;iPhone;iPad;
+StartupWMClass=yuri-airplay

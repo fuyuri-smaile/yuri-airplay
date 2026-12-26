@@ -24,7 +24,15 @@ Yuri AirPlay listens on the local network so Apple devices can connect:
 
 Discord status (optional) only talks to the Discord app on the same PC
 through its local pipe; it sends the device type and elapsed time, never
-device names. No other outgoing connections are made.
+device names.
+
+On Windows the program asks GitHub Releases over HTTPS for the newest version
+at startup (`[update] check=0` in `settings.ini` turns this off). Nothing about
+the user is sent. An update is downloaded only after a click, and its installer
+runs only if its SHA-256 matches the release's `update.txt`. That protects
+against damaged downloads; the installer is not code-signed, so trust rests on
+the GitHub account that publishes the releases. No other outgoing connections
+are made.
 
 The installer allows the program through Windows Firewall on **Private** and
 **Domain** networks only, never on Public networks. Anyone on the same private

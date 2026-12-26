@@ -4,8 +4,13 @@
 # adds SDL2 (window/audio) and the OBS w32-pthreads sources (UxPlay needs
 # pthreads and there is no OBS process to provide the DLL).
 #
-# Run from Git Bash. Safe to re-run: finished steps are skipped.
+# Windows: run from Git Bash. Linux: only UxPlay's sources are fetched;
+# everything else comes from the distribution (see docs/BUILDING.md).
+# Safe to re-run: finished steps are skipped.
 set -euo pipefail
+
+LINUX=""
+[ "$(uname -s)" = "Linux" ] && LINUX=1
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DEPS="$ROOT/deps"
@@ -29,6 +34,8 @@ if [ ! -d UxPlay ]; then
 	git clone --depth 1 --branch "$UXPLAY_TAG" \
 		https://github.com/FDH2/UxPlay.git UxPlay
 fi
+
+if [ -z "$LINUX" ]; then
 
 # --- w32-pthreads from OBS (same pthreads build the plugin runs against) ---
 if [ ! -f obs-w32-pthreads/deps/w32-pthreads/pthread.c ]; then
@@ -80,7 +87,11 @@ with tarfile.open(fileobj=io.BytesIO(zstd.decompress(z.read(pkg)))) as t:
 PYEOF
 fi
 
-# --- UxPlay Windows/MSVC patches (identical to the CI workflow) ---
+fi # Windows-only downloads
+
+# --- UxPlay patches (identical to the CI workflow). They only touch the
+# Windows code paths, plus a mutex initialisation fix in httpd.c, so the
+# same tree also builds on Linux. ---
 UXLIB="$DEPS/UxPlay/lib"
 if [ ! -f "$UXLIB/.msvc-patched" ]; then
 	sed -i 's/#include <ws2tcpip.h>/#include <winsock2.h>\n#include <ws2tcpip.h>/' "$UXLIB/compat.h"

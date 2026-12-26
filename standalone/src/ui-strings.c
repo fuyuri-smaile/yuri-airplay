@@ -1,6 +1,12 @@
 #include "ui-strings.h"
 
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <stdbool.h>
+#include <stdlib.h>
+#include <string.h>
+#endif
 
 static const struct ui_strings english = {
 	.font = L"Segoe UI",
@@ -69,6 +75,15 @@ static const struct ui_strings english = {
 	.home_topmost = L"Always on top",
 	.home_show_home = L"Show this page at startup",
 	.home_discord = L"Show status on Discord",
+	.up_idle = L"v%ls  ·  Check for updates",
+	.up_checking = L"Checking for updates…",
+	.up_latest = L"v%ls  ·  Up to date",
+	.up_available = L"Update to v%ls",
+	.up_downloading = L"Downloading update  %d%%",
+	.up_ready = L"Install v%ls and restart",
+	.up_installing = L"Installing update…",
+	.up_check_failed = L"Couldn't check  ·  Try again",
+	.up_failed = L"Update failed  ·  Try again",
 	.dc_home = L"Getting ready",
 	.dc_waiting = L"Waiting for %ls",
 	.dc_waiting_state = L"Ready to receive",
@@ -151,6 +166,15 @@ static const struct ui_strings thai = {
 	.home_topmost = L"แสดงอยู่บนสุดเสมอ",
 	.home_show_home = L"แสดงหน้านี้ทุกครั้งที่เปิดโปรแกรม",
 	.home_discord = L"แสดงสถานะบน Discord",
+	.up_idle = L"v%ls  ·  ตรวจหาอัปเดต",
+	.up_checking = L"กำลังตรวจหาอัปเดต…",
+	.up_latest = L"v%ls  ·  เป็นเวอร์ชันล่าสุด",
+	.up_available = L"อัปเดตเป็น v%ls",
+	.up_downloading = L"กำลังดาวน์โหลดอัปเดต  %d%%",
+	.up_ready = L"ติดตั้ง v%ls แล้วเปิดใหม่",
+	.up_installing = L"กำลังติดตั้งอัปเดต…",
+	.up_check_failed = L"ตรวจไม่สำเร็จ  ·  ลองอีกครั้ง",
+	.up_failed = L"อัปเดตไม่สำเร็จ  ·  ลองอีกครั้ง",
 	.dc_home = L"กำลังเตรียมตัว",
 	.dc_waiting = L"รอเชื่อมต่อ %ls",
 	.dc_waiting_state = L"พร้อมรับภาพ",
@@ -166,8 +190,64 @@ static const struct ui_strings thai = {
 	.startup_failed = L"Yuri AirPlay เริ่มทำงานไม่ได้:\n",
 };
 
+#ifndef _WIN32
+/* Linux: Bonjour is the Avahi daemon, and the "automatic" language
+ * follows the locale ($LANG). */
+static struct ui_strings english_linux, thai_linux;
+
+static void make_linux_strings(void)
+{
+	if (english_linux.font)
+		return;
+	english_linux = english;
+	english_linux.font = L"sans";
+	english_linux.err_bonjour_title = L"Avahi (Bonjour) is not available";
+	english_linux.err_bonjour_body =
+		L"Avahi lets iPhone, iPad and Mac find this computer.\n"
+		L"Install it: sudo apt install avahi-daemon libavahi-compat-libdnssd1\n"
+		L"then start it: sudo systemctl enable --now avahi-daemon";
+	english_linux.err_bonjour_stopped_title =
+		L"The Avahi daemon is not running";
+	english_linux.err_bonjour_stopped_body =
+		L"Apple devices can't find this computer until it runs.\n"
+		L"Start it: sudo systemctl enable --now avahi-daemon\n"
+		L"Yuri AirPlay reconnects by itself once it is back.";
+	english_linux.m_lang_auto = L"Automatic (system language)";
+	english_linux.ready_note =
+		L"Your device and this computer must be on the same Wi-Fi / network.";
+	english_linux.home_subtitle =
+		L"Mirror the screen of your iPhone, iPad or Mac onto this computer.";
+
+	thai_linux = thai;
+	thai_linux.font = L"sans";
+	thai_linux.err_bonjour_title = L"ไม่พบ Avahi (Bonjour)";
+	thai_linux.err_bonjour_body =
+		L"Avahi ช่วยให้ iPhone, iPad และ Mac มองเห็นคอมพิวเตอร์เครื่องนี้\n"
+		L"ติดตั้ง: sudo apt install avahi-daemon libavahi-compat-libdnssd1\n"
+		L"แล้วเปิดใช้: sudo systemctl enable --now avahi-daemon";
+	thai_linux.err_bonjour_stopped_title = L"Avahi daemon หยุดทำงานอยู่";
+	thai_linux.err_bonjour_stopped_body =
+		L"iPhone, iPad และ Mac จะมองไม่เห็นเครื่องนี้จนกว่าจะเปิดใช้\n"
+		L"เปิดใช้: sudo systemctl enable --now avahi-daemon\n"
+		L"เมื่อกลับมาทำงาน Yuri AirPlay จะเชื่อมต่อใหม่เอง";
+	thai_linux.m_lang_auto = L"อัตโนมัติ (ตามภาษาของระบบ)";
+}
+
+static bool locale_is_thai(void)
+{
+	const char *vars[] = {"LC_ALL", "LC_MESSAGES", "LANG"};
+	for (int i = 0; i < 3; i++) {
+		const char *v = getenv(vars[i]);
+		if (v && *v)
+			return strncmp(v, "th", 2) == 0;
+	}
+	return false;
+}
+#endif
+
 const struct ui_strings *ui_strings_get(int language)
 {
+#ifdef _WIN32
 	switch (language) {
 	case UI_LANG_ENGLISH:
 		return &english;
@@ -178,4 +258,15 @@ const struct ui_strings *ui_strings_get(int language)
 			       ? &thai
 			       : &english;
 	}
+#else
+	make_linux_strings();
+	switch (language) {
+	case UI_LANG_ENGLISH:
+		return &english_linux;
+	case UI_LANG_THAI:
+		return &thai_linux;
+	default:
+		return locale_is_thai() ? &thai_linux : &english_linux;
+	}
+#endif
 }

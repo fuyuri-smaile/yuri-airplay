@@ -15,8 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <winsock2.h>
-#include <windows.h>
+#include "platform.h"
 
 #include "raop.h"
 #include "dnssd.h"
