@@ -29,7 +29,7 @@ npm run lint
 | ตัวแปรสภาพแวดล้อม | ค่าเริ่มต้น | ใช้ทำอะไร |
 | --- | --- | --- |
 | `NEXT_PUBLIC_GITHUB_REPO` | `fuyuri-smaile/yuri-airplay` | repo ที่ใช้สร้างลิงก์ดาวน์โหลดตรงและลิงก์ GitHub |
-| `NEXT_PUBLIC_SITE_URL` | `http://localhost:3000` | URL จริงของเว็บ (สำหรับรูป Open Graph) |
+| `NEXT_PUBLIC_SITE_URL` | `https://yuri.fuyuri.net` | URL จริงของเว็บ (สำหรับรูป Open Graph) |
 
 ลิงก์ดาวน์โหลดใช้รูปแบบ `…/releases/latest/download/<ไฟล์>` ของ GitHub
 ซึ่งชี้ไปเวอร์ชันล่าสุดเสมอ ดู [docs/RELEASING.md](../docs/RELEASING.md)
@@ -51,6 +51,8 @@ public/
 ```
 
 ## Deploy
+
+**Netlify (ที่ใช้อยู่):** ตั้ง **Base directory = `website`** ที่เหลืออ่านจาก `netlify.toml`
 
 **Vercel (แนะนำ):** Import repo → ตั้ง **Root Directory = `website`** →
 เพิ่ม Environment Variables ตามตารางด้านบน → Deploy

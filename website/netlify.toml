@@ -1,0 +1,12 @@
+# Netlify settings. In Netlify, set "Base directory" to "website".
+[build]
+  command = "npm run build"
+  publish = ".next"
+
+[build.environment]
+  NEXT_PUBLIC_SITE_URL = "https://yuri.fuyuri.net"
+
+# Runs the site as a Next.js app. Without it Netlify only serves the raw
+# contents of .next and every page is a 404.
+[[plugins]]
+  package = "@netlify/plugin-nextjs"

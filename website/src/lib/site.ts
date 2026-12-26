@@ -10,7 +10,7 @@ export const site = {
   name: "Yuri AirPlay",
   version: "1.0.0",
   year: 2026,
-  url: process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000",
+  url: process.env.NEXT_PUBLIC_SITE_URL || "https://yuri.fuyuri.net",
   tagline: "สะท้อนหน้าจอ iPhone, iPad และ Mac มาที่คอมพิวเตอร์ Windows",
   description:
     "Yuri AirPlay รับภาพและเสียงจาก iPhone, iPad และ Mac ผ่าน AirPlay มาแสดงบน Windows ใช้งานง่าย รองรับ 2 เครื่องพร้อมกัน ฟรีและโอเพนซอร์ส",
